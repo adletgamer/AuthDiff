@@ -1,0 +1,129 @@
+import { notFound } from "next/navigation";
+import { shortAddress } from "@authdiff/verification";
+import { Cabecera, Estado, VERDICT_LABEL, VerdictGlyph } from "../../components";
+import { REPORTS, findReport } from "../../reports";
+
+export function generateStaticParams() {
+  return REPORTS.map((r) => ({ id: r.id }));
+}
+
+export default async function RevisionPropuesta({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const report = findReport(id);
+  if (!report) notFound();
+
+  const { subject, findings } = report;
+
+  return (
+    <>
+      <Cabecera actual="propuestas" />
+      <main className="contenedor">
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {report.scenario === "demo" && <span className="etiqueta-demo" style={{ alignSelf: "flex-start" }}>Escenario de demostración</span>}
+          <h1>{subject.title}</h1>
+          <dl className="ficha">
+            <div><dt>Red</dt><dd>{subject.cluster}</dd></div>
+            <div><dt>Multisig</dt><dd className="mono">{shortAddress(subject.multisig)}</dd></div>
+            <div><dt>Propuesta</dt><dd className="mono">{shortAddress(subject.proposal)}, transacción {subject.transactionIndex}</dd></div>
+            <div><dt>Política</dt><dd>{report.policy.name}, versión {report.policy.version}</dd></div>
+            <div><dt>Motor</dt><dd>{report.engineVersion}</dd></div>
+          </dl>
+        </div>
+
+        <section aria-labelledby="veredicto" className={`veredicto v-${report.verdict}`}>
+          <div className="veredicto-texto">
+            <h2 id="veredicto" className="veredicto-titulo">
+              <VerdictGlyph verdict={report.verdict} />
+              {VERDICT_LABEL[report.verdict]}
+            </h2>
+            <p style={{ fontSize: 18 }}>{report.summary}</p>
+            <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
+              {findings
+                .filter((f) => f.status === "violation")
+                .map((f) => (
+                  <li key={f.ruleId + f.after}>{f.message}</li>
+                ))}
+            </ul>
+          </div>
+          <div className="veredicto-acciones">
+            <button
+              type="button"
+              className={`boton ${report.verdict === "POLICY_VIOLATION" ? "boton-claro" : "boton-primario"}`}
+              aria-disabled="true"
+              aria-describedby="firmar-nota"
+            >
+              Firmar un rechazo en Squads
+            </button>
+            <p className="nota" id="firmar-nota">Es una acción de gobernanza: necesita tu wallet de miembro. Llega en el Sprint 2.</p>
+            <a className="boton boton-borde" href="/">Descartar esta revisión</a>
+          </div>
+        </section>
+
+        <section aria-labelledby="capacidades" className="panel">
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <h2 id="capacidades">Quién podrá hacer qué</h2>
+            <p style={{ color: "var(--texto-2)", fontSize: 15 }}>
+              Estado actual frente al estado que resulta de ejecutar la propuesta. Lo que cambia va subrayado.
+            </p>
+          </div>
+          <div className="tabla-caja">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Capacidad</th>
+                  <th scope="col">Hoy</th>
+                  <th scope="col">Después del cambio</th>
+                  <th scope="col">Resultado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {findings.map((f, i) => (
+                  <tr key={`${f.ruleId}-${i}`}>
+                    <th scope="row">{f.capability}</th>
+                    <td>{f.before}</td>
+                    <td className={f.before !== f.after ? "cambio" : undefined}>{f.after}</td>
+                    <td><Estado status={f.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div className="dos-columnas">
+          <section aria-labelledby="evidencia" className="panel">
+            <h2 id="evidencia">Evidencia</h2>
+            {findings.map((f, i) => (
+              <details key={`${f.ruleId}-ev-${i}`}>
+                <summary>{f.capability}</summary>
+                <p style={{ marginTop: 8, fontSize: 15 }}>{f.message}</p>
+                <ul>
+                  {f.evidence.map((e, j) => (
+                    <li key={j}>
+                      {e.kind === "decoded_instruction" && "Instrucción decodificada: "}
+                      {e.kind === "state_diff" && "Diferencia de estado: "}
+                      {e.kind === "simulated_operation" && "Operación simulada: "}
+                      <span className="mono">{e.description}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+          </section>
+
+          <section aria-labelledby="cobertura" className="panel">
+            <h2 id="cobertura">Cobertura y límites</h2>
+            <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 8, fontSize: 15 }}>
+              {report.coverage.limitations.map((l) => <li key={l}>{l}</li>)}
+              {report.coverage.unsupported.map((u) => <li key={u}>Sin interpretar: {u}</li>)}
+              <li>
+                Estado leído {report.stateCapture.consistent ? "en un contexto consistente" : "en contextos distintos"}
+                {report.stateCapture.slot !== null ? `, slot ${report.stateCapture.slot}` : ", slot pendiente de registrar"}.
+              </li>
+            </ul>
+          </section>
+        </div>
+      </main>
+    </>
+  );
+}

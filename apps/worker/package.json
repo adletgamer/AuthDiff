@@ -1,0 +1,19 @@
+{
+  "name": "@authdiff/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@authdiff/domain": "workspace:*",
+    "@authdiff/squads-adapter": "workspace:*",
+    "@authdiff/verification": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
+}

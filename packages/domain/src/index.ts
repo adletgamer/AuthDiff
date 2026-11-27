@@ -1,0 +1,161 @@
+// Tipos del producto. Viajan entre módulos como datos planos:
+// direcciones en base58 (string), cantidades en unidades mínimas como string
+// entero, nunca PublicKey, BN ni números decimales de JavaScript.
+
+export type Address = string;
+/** Entero no negativo en unidades mínimas del token, serializado como string. */
+export type U64String = string;
+
+export type Cluster = "devnet" | "mainnet-beta" | "localnet";
+
+/** Estado del trabajo. Va separado del veredicto de seguridad. */
+export type JobStatus = "pending" | "running" | "completed" | "failed";
+
+/** Veredicto de seguridad del informe. */
+export type Verdict =
+  | "PASS"
+  | "POLICY_VIOLATION"
+  | "REVIEW_REQUIRED"
+  | "INCONCLUSIVE";
+
+export type FindingStatus = "pass" | "violation" | "review" | "inconclusive";
+
+export interface MemberPermissions {
+  initiate: boolean;
+  vote: boolean;
+  execute: boolean;
+}
+
+export interface MemberSnapshot {
+  address: Address;
+  permissions: MemberPermissions;
+}
+
+export type SpendingPeriod = "one_time" | "day" | "week" | "month";
+
+export interface SpendingLimitSnapshot {
+  address: Address;
+  vaultIndex: number;
+  mint: Address;
+  /** Monto máximo por periodo, en unidades mínimas. */
+  amount: U64String;
+  period: SpendingPeriod;
+  /** Miembros que pueden usar el límite sin propuesta. */
+  members: Address[];
+  /** Destinos permitidos. Vacío significa cualquier destino. */
+  destinations: Address[];
+}
+
+/** Configuración de un multisig de Squads v4 en un instante concreto. */
+export interface MultisigSnapshot {
+  address: Address;
+  threshold: number;
+  timeLockSeconds: number;
+  /** null = multisig autónomo; los cambios pasan por config transactions. */
+  configAuthority: Address | null;
+  members: MemberSnapshot[];
+  spendingLimits: SpendingLimitSnapshot[];
+}
+
+/** Acciones de configuración soportadas en el MVP (Squads v4). */
+export type ConfigAction =
+  | { kind: "AddMember"; member: MemberSnapshot }
+  | { kind: "RemoveMember"; address: Address }
+  | { kind: "ChangeThreshold"; newThreshold: number }
+  | { kind: "SetTimeLock"; newTimeLockSeconds: number }
+  | { kind: "AddSpendingLimit"; spendingLimit: SpendingLimitSnapshot }
+  | { kind: "RemoveSpendingLimit"; address: Address }
+  /** Instrucción que el motor no sabe interpretar. Siempre produce cobertura incompleta. */
+  | { kind: "Unsupported"; description: string };
+
+export interface SpendingLimitRules {
+  /** Si es true, todo límite de gasto debe listar destinos. */
+  requireDestinationAllowlist: boolean;
+  /** Destinos aprobados por el equipo. */
+  allowedDestinations: Address[];
+  /** Monto máximo por periodo y por mint, en unidades mínimas. */
+  maxAmountByMint: Record<Address, U64String>;
+}
+
+export interface PolicyRules {
+  minThreshold: number;
+  minTimeLockSeconds: number;
+  /** Squads advierte que un timelock muy largo puede bloquear los fondos. */
+  maxTimeLockSeconds: number;
+  /** Llaves que pueden ser config_authority. Vacío = el multisig debe ser autónomo. */
+  allowedConfigAuthorities: Address[];
+  spendingLimits: SpendingLimitRules;
+}
+
+export interface PolicyVersion {
+  policyId: string;
+  version: number;
+  name: string;
+  rules: PolicyRules;
+}
+
+export type EvidenceKind =
+  | "decoded_instruction"
+  | "state_diff"
+  | "simulated_operation";
+
+export interface Evidence {
+  kind: EvidenceKind;
+  description: string;
+  /** true si sale de una simulación con firmantes hipotéticos. */
+  simulated: boolean;
+  /** Solo para operaciones simuladas. */
+  outcome?: "accepted" | "rejected";
+  /** Control que produjo el rechazo. Un rechazo sin causa identificada no cuenta como evidencia. */
+  rejectionCause?: string;
+}
+
+export interface Finding {
+  ruleId: string;
+  status: FindingStatus;
+  /** Capacidad en lenguaje de firmante. */
+  capability: string;
+  before: string;
+  after: string;
+  message: string;
+  evidence: Evidence[];
+}
+
+export interface StateCapture {
+  /** Slot del contexto de lectura, si se conoce. */
+  slot: number | null;
+  accounts: { address: Address; sha256: string | null }[];
+  /** false si varias lecturas observaron contextos distintos. */
+  consistent: boolean;
+}
+
+export interface ReportSubject {
+  cluster: Cluster;
+  multisig: Address;
+  proposal: Address;
+  transactionIndex: string;
+  title: string;
+}
+
+export interface Coverage {
+  checked: string[];
+  unsupported: string[];
+  limitations: string[];
+}
+
+export interface VerificationReport {
+  id: string;
+  subject: ReportSubject;
+  policy: { policyId: string; version: number; name: string };
+  engineVersion: string;
+  stateCapture: StateCapture;
+  verdict: Verdict;
+  summary: string;
+  findings: Finding[];
+  coverage: Coverage;
+  /** "demo" cuando el escenario es de demostración, no un caso real. */
+  scenario: "demo" | "live";
+  createdAt: string;
+}
+
+export const ENGINE_VERSION = "0.1.0-pre";
