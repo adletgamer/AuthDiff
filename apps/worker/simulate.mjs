@@ -35,7 +35,12 @@ const txIndex = BigInt(indexArg);
 const steps = [];
 const evidenceByRule = {};
 const step = (s) => steps.push(s);
-const evidence = (rule, e) => (evidenceByRule[rule] ??= []).push({ kind: "simulated_operation", simulated: true, ...e });
+const evidence = (rule, e) => {
+  if (e.outcome === "rejected" && e.raw) steps.push(`Rechazo (${e.rejectionCause}): ${e.raw}`);
+  const { raw, ...clean } = e;
+  void raw;
+  (evidenceByRule[rule] ??= []).push({ kind: "simulated_operation", simulated: true, ...clean });
+};
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 // ---------- utilidades de Surfpool ----------
@@ -103,7 +108,9 @@ async function attempt(fn) {
     await fn();
     return { outcome: "accepted" };
   } catch (e) {
-    return { outcome: "rejected", rejectionCause: causeOf(e) ?? "sin identificar", raw: String(e?.message ?? e).slice(0, 300) };
+    const logs = [e?.logs, e?.transactionLogs].find(Array.isArray) ?? [];
+    const raw = [String(e?.message ?? e).split("\n")[0], ...logs.filter((l) => /error|failed/i.test(l))].join(" | ").slice(0, 500);
+    return { outcome: "rejected", rejectionCause: causeOf(e) ?? "sin identificar", raw };
   }
 }
 
@@ -233,7 +240,7 @@ if (status === "Executed") {
       ? `La propuesta se ejecutó en el fork con ${ms.threshold} aprobaciones${ms.timeLock ? " tras la demora configurada" : ""}.`
       : "La propuesta no se pudo ejecutar en el fork.",
     outcome: run.outcome,
-    ...(run.rejectionCause ? { rejectionCause: run.rejectionCause } : {}),
+    ...(run.rejectionCause ? { rejectionCause: run.rejectionCause, raw: run.raw } : {}),
   });
   step(executedHere ? "Propuesta ejecutada en el fork." : `Ejecución rechazada: ${run.rejectionCause}.`);
 }
@@ -383,7 +390,7 @@ for (const addr of limitAddresses) {
   evidence("spending_limits", {
     description: `Un miembro del límite ${short(addr)} movió la unidad mínima a una dirección recién creada, sin propuesta.`,
     outcome: newDest.outcome,
-    ...(newDest.rejectionCause ? { rejectionCause: newDest.rejectionCause } : {}),
+    ...(newDest.rejectionCause ? { rejectionCause: newDest.rejectionCause, raw: newDest.raw } : {}),
   });
   if (amountCap < BigInt(Number.MAX_SAFE_INTEGER)) {
     const over = await attempt(() => use(amountCap + 1n));
