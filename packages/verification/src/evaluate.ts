@@ -32,6 +32,8 @@ export interface EvaluationInput {
   scenario: "demo" | "live";
   /** Evidencia de operaciones simuladas que aporta el worker, por ruleId. */
   simulatedEvidence?: Record<string, Evidence[]>;
+  /** Límites de cobertura detectados al leer el estado (por ejemplo, límites de gasto no leídos). */
+  extraLimitations?: string[];
 }
 
 export interface AppliedConfig {
@@ -363,6 +365,7 @@ export function evaluate(input: EvaluationInput): VerificationReport {
         ? "Las operaciones simuladas usan firmantes hipotéticos: prueban la capacidad, no que los titulares hayan aprobado."
         : "Conclusiones obtenidas al decodificar la propuesta y calcular el estado resultante. Aún no se ejecutaron operaciones simuladas.",
       "Solo cubre la configuración de Squads v4 y sus límites de gasto. No interpreta programas externos.",
+      ...(input.extraLimitations ?? []),
     ],
   };
 

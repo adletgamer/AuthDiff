@@ -19,9 +19,10 @@ export const CheckSchema = z.enum([
 export const CreateVerificationRequest = z.object({
   cluster: ClusterSchema,
   multisigAddress: base58,
-  proposalAddress: base58,
-  policyVersionId: z.string().min(1),
-  checks: z.array(CheckSchema).min(1),
+  /** Índice de la config transaction de Squads, como entero en string. */
+  transactionIndex: z.string().regex(/^\d{1,19}$/, "Índice inválido"),
+  policyVersionId: z.string().min(1).optional(),
+  checks: z.array(CheckSchema).min(1).optional(),
 });
 export type CreateVerificationRequest = z.infer<typeof CreateVerificationRequest>;
 

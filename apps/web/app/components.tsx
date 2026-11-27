@@ -12,7 +12,7 @@ export function Logo({ size = 28, mono = false }: { size?: number; mono?: boolea
   );
 }
 
-export function Cabecera({ actual }: { actual: "propuestas" | "agentes" }) {
+export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verificar" }) {
   return (
     <header className="cabecera">
       <div className="contenedor cabecera-fila">
@@ -21,10 +21,11 @@ export function Cabecera({ actual }: { actual: "propuestas" | "agentes" }) {
           AuthDiff
         </Link>
         <nav className="nav" aria-label="Principal">
-          <Link href="/" aria-current={actual === "propuestas" ? "page" : undefined}>Propuestas</Link>
+          <Link href="/verificar" aria-current={actual === "verificar" ? "page" : undefined}>Verificar</Link>
+          <Link href="/" aria-current={actual === "propuestas" ? "page" : undefined}>Demostración</Link>
           <Link href="/agentes" aria-current={actual === "agentes" ? "page" : undefined}>Agentes</Link>
         </nav>
-        <span className="red">Escenarios de demostración en devnet</span>
+        <span className="red">Squads v4 en devnet y mainnet</span>
       </div>
     </header>
   );

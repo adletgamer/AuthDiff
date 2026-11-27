@@ -1,0 +1,86 @@
+// Servicio de verificación compartido por la página, la API y el MCP.
+// Hoy: captura real del estado + motor de reglas. La simulación en Surfpool
+// se añade como evidencia en el workflow del Sprint 2.
+import { Connection } from "@solana/web3.js";
+import { randomUUID } from "node:crypto";
+import type { Cluster, PolicyVersion, VerificationReport } from "@authdiff/domain";
+import { evaluate, POLICY, TOKENS } from "@authdiff/verification";
+import {
+  captureConfigProposal,
+  NotAConfigTransactionError,
+  ProposalNotFoundError,
+  type CapturedProposal,
+} from "@authdiff/squads-adapter";
+
+export type SupportedCluster = Extract<Cluster, "devnet" | "mainnet-beta">;
+
+const RPC: Record<SupportedCluster, string> = {
+  devnet: process.env.SOLANA_RPC_DEVNET ?? "https://api.devnet.solana.com",
+  "mainnet-beta": process.env.SOLANA_RPC_MAINNET ?? "https://api.mainnet-beta.solana.com",
+};
+
+/** Política por defecto mientras no hay organizaciones con políticas propias en la UI. */
+export const DEMO_POLICY: PolicyVersion = { ...POLICY, name: "Política de demostración del Security Council" };
+
+export class VerificationInputError extends Error {}
+
+export interface VerificationResult {
+  report: VerificationReport;
+  capture: CapturedProposal;
+}
+
+export async function runVerification(params: {
+  cluster: SupportedCluster;
+  multisig: string;
+  transactionIndex: string;
+  policy?: PolicyVersion;
+}): Promise<VerificationResult> {
+  if (!/^\d{1,19}$/.test(params.transactionIndex)) {
+    throw new VerificationInputError("El índice de transacción debe ser un número entero.");
+  }
+  const conn = new Connection(RPC[params.cluster], "confirmed");
+  let capture: CapturedProposal;
+  try {
+    capture = await captureConfigProposal(conn, {
+      cluster: params.cluster,
+      multisig: params.multisig,
+      transactionIndex: params.transactionIndex,
+    });
+  } catch (e) {
+    if (e instanceof ProposalNotFoundError || e instanceof NotAConfigTransactionError) {
+      throw new VerificationInputError(e.message);
+    }
+    if (e instanceof Error && /Invalid public key|Non-base58/i.test(e.message)) {
+      throw new VerificationInputError("La dirección del multisig no es válida.");
+    }
+    throw e;
+  }
+
+  const extraLimitations: string[] = [];
+  if (!capture.spendingLimitsRead) {
+    extraLimitations.push("El RPC no permitió leer los límites de gasto existentes; solo se evaluaron los que crea esta propuesta.");
+  }
+  if (capture.proposalStatus !== "Active" && capture.proposalStatus !== "Draft") {
+    extraLimitations.push(`La propuesta está en estado ${capture.proposalStatus}; el informe describe el cambio, no si aún puede ejecutarse.`);
+  }
+
+  const report = evaluate({
+    reportId: randomUUID(),
+    createdAt: new Date().toISOString(),
+    subject: {
+      cluster: params.cluster,
+      multisig: params.multisig,
+      proposal: capture.proposalAddress,
+      transactionIndex: params.transactionIndex,
+      title: `Transacción de configuración ${params.transactionIndex}`,
+    },
+    policy: params.policy ?? DEMO_POLICY,
+    before: capture.before,
+    actions: capture.actions,
+    tokens: TOKENS,
+    stateCapture: capture.capture,
+    scenario: "live",
+    extraLimitations,
+  });
+  return { report, capture };
+}

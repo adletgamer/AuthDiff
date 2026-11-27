@@ -78,8 +78,15 @@ create table public.reports (
 
 create index on public.verifications (organization_id, created_at desc);
 create index on public.reports (organization_id, created_at desc);
+create index on public.memberships (user_id);
+create index on public.api_keys (organization_id);
+create index on public.policies (organization_id);
+create index on public.policy_versions (organization_id);
+create index on public.verifications (policy_version_id);
+create index on public.verifications (revalidates);
+create index on public.reports (organization_id);
 
--- Pertenencia a la organización, usada por las políticas RLS.
+-- Pertenencia a la organización, usada por las políticas RLS (se mueve a private en 0002).
 create or replace function public.is_member(org uuid)
 returns boolean
 language sql
@@ -92,6 +99,7 @@ as $$
     where m.organization_id = org and m.user_id = (select auth.uid())
   );
 $$;
+revoke execute on function public.is_member(uuid) from anon;
 
 alter table public.organizations enable row level security;
 alter table public.memberships enable row level security;

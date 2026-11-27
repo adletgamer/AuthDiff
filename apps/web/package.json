@@ -10,8 +10,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@authdiff/api-contracts": "workspace:^",
     "@authdiff/domain": "workspace:*",
+    "@authdiff/squads-adapter": "workspace:^",
     "@authdiff/verification": "workspace:*",
+    "@solana/web3.js": "1.98.4",
+    "@supabase/supabase-js": "2.119.2",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"

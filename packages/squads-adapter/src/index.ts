@@ -126,6 +126,8 @@ export interface CapturedProposal {
   proposalAddress: Address;
   configTransactionAddress: Address;
   proposalStatus: string;
+  /** false si el RPC no permitió leer los límites de gasto existentes. */
+  spendingLimitsRead: boolean;
   before: MultisigSnapshot;
   actions: ConfigAction[];
   capture: StateCapture;
@@ -162,7 +164,15 @@ export async function captureConfigProposal(conn: Connection, ref: ProposalRef):
   }
   const proposalStatus = propInfo ? sq.accounts.Proposal.fromAccountInfo(propInfo)[0].status.__kind : "None";
 
-  const limits = await readSpendingLimits(conn, multisigPda);
+  // getProgramAccounts no está disponible en todos los RPC públicos; si falla,
+  // se declara como límite de cobertura en lugar de inventar "sin límites".
+  let limits: SpendingLimitSnapshot[] = [];
+  let spendingLimitsRead = true;
+  try {
+    limits = await readSpendingLimits(conn, multisigPda);
+  } catch {
+    spendingLimitsRead = false;
+  }
 
   const infos: [PublicKey, AccountInfo<Buffer> | null][] = [
     [multisigPda, msInfo],
@@ -174,6 +184,7 @@ export async function captureConfigProposal(conn: Connection, ref: ProposalRef):
     proposalAddress: proposalPda.toBase58(),
     configTransactionAddress: txPda.toBase58(),
     proposalStatus,
+    spendingLimitsRead,
     before: mapMultisig(ref.multisig, ms, limits),
     actions: mapConfigActions(ref.multisig, cfg.actions),
     capture: {
