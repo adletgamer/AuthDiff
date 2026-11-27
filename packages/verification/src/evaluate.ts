@@ -67,7 +67,11 @@ export function applyConfigActions(before: MultisigSnapshot, actions: ConfigActi
         after.timeLockSeconds = action.newTimeLockSeconds;
         break;
       case "AddSpendingLimit":
-        after.spendingLimits = [...after.spendingLimits, action.spendingLimit];
+        // Mismo PDA = misma cuenta: reemplaza (ocurre al releer una propuesta ya ejecutada).
+        after.spendingLimits = [
+          ...after.spendingLimits.filter((s) => s.address !== action.spendingLimit.address),
+          action.spendingLimit,
+        ];
         break;
       case "RemoveSpendingLimit":
         after.spendingLimits = after.spendingLimits.filter((s) => s.address !== action.address);
@@ -80,12 +84,16 @@ export function applyConfigActions(before: MultisigSnapshot, actions: ConfigActi
   return { after, unsupported };
 }
 
+function firmas(n: number): string {
+  return n === 1 ? "firma" : "firmas";
+}
+
 function voters(snapshot: MultisigSnapshot): number {
   return snapshot.members.filter((m) => m.permissions.vote).length;
 }
 
 function describeApproval(snapshot: MultisigSnapshot): string {
-  return `${snapshot.threshold} de ${voters(snapshot)} firmas, demora de ${formatDelay(snapshot.timeLockSeconds)}`;
+  return `${snapshot.threshold} de ${voters(snapshot)} ${firmas(voters(snapshot))}, demora de ${formatDelay(snapshot.timeLockSeconds)}`;
 }
 
 function decoded(description: string): Evidence {
@@ -139,11 +147,11 @@ function thresholdFinding(input: EvaluationInput, after: MultisigSnapshot): Find
       ...base,
       status: "violation",
       message: changed
-        ? `El umbral pasa a ${after.threshold} firmas; tu política exige al menos ${min}.`
-        : `El umbral ya era de ${after.threshold} firmas y tu política exige al menos ${min}.`,
+        ? `El umbral pasa a ${after.threshold} ${firmas(after.threshold)}; tu política exige al menos ${min}.`
+        : `El umbral ya era de ${after.threshold} ${firmas(after.threshold)} y tu política exige al menos ${min}.`,
     };
   }
-  return { ...base, status: "pass", message: `El umbral queda en ${after.threshold} firmas; tu política exige al menos ${min}.` };
+  return { ...base, status: "pass", message: `El umbral queda en ${after.threshold} ${firmas(after.threshold)}; tu política exige al menos ${min}.` };
 }
 
 function timeLockFinding(input: EvaluationInput, after: MultisigSnapshot): Finding {
@@ -297,7 +305,8 @@ function summarize(verdict: Verdict, findings: Finding[]): string {
   const count = (s: Finding["status"]) => findings.filter((f) => f.status === s).length;
   switch (verdict) {
     case "POLICY_VIOLATION": {
-      const n = count("violation");
+      // Reglas distintas, no hallazgos: cuatro límites sin allowlist son una regla.
+      const n = new Set(findings.filter((f) => f.status === "violation").map((f) => f.ruleId)).size;
       return `Incumple ${n} ${n === 1 ? "regla" : "reglas"} de tu política.`;
     }
     case "INCONCLUSIVE":

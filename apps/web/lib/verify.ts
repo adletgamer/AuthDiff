@@ -8,6 +8,7 @@ import { evaluate, POLICY, TOKENS } from "@authdiff/verification";
 import {
   captureConfigProposal,
   NotAConfigTransactionError,
+  readMintDecimals,
   ProposalNotFoundError,
   type CapturedProposal,
 } from "@authdiff/squads-adapter";
@@ -64,6 +65,12 @@ export async function runVerification(params: {
     extraLimitations.push(`La propuesta está en estado ${capture.proposalStatus}; el informe describe el cambio, no si aún puede ejecutarse.`);
   }
 
+  const mints = [
+    ...capture.before.spendingLimits.map((l) => l.mint),
+    ...capture.actions.flatMap((a) => (a.kind === "AddSpendingLimit" ? [a.spendingLimit.mint] : [])),
+  ];
+  const tokens = { ...(await readMintDecimals(conn, mints)), ...TOKENS };
+
   const report = evaluate({
     reportId: randomUUID(),
     createdAt: new Date().toISOString(),
@@ -77,7 +84,7 @@ export async function runVerification(params: {
     policy: params.policy ?? DEMO_POLICY,
     before: capture.before,
     actions: capture.actions,
-    tokens: TOKENS,
+    tokens,
     stateCapture: capture.capture,
     scenario: "live",
     extraLimitations,

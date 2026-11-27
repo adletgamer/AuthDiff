@@ -31,11 +31,9 @@ export function ReportView({ report, discardHref = "/" }: { report: Verification
             </h2>
             <p style={{ fontSize: 18 }}>{report.summary}</p>
             <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
-              {findings
-                .filter((f) => f.status === "violation")
-                .map((f) => (
-                  <li key={f.ruleId + f.after}>{f.message}</li>
-                ))}
+              {groupMessages(findings.filter((f) => f.status === "violation")).map(([msg, n]) => (
+                <li key={msg}>{n > 1 ? `${msg} (${n} casos)` : msg}</li>
+              ))}
             </ul>
           </div>
           <div className="veredicto-acciones">
@@ -124,4 +122,11 @@ export function ReportView({ report, discardHref = "/" }: { report: Verification
         </div>
     </>
   );
+}
+
+/** Agrupa mensajes idénticos para que el resumen no repita la misma regla. */
+function groupMessages(list: { message: string }[]): [string, number][] {
+  const m = new Map<string, number>();
+  for (const f of list) m.set(f.message, (m.get(f.message) ?? 0) + 1);
+  return [...m.entries()];
 }

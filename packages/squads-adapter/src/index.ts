@@ -211,3 +211,33 @@ export async function readSpendingLimits(conn: Connection, multisigPda: PublicKe
     mapSpendingLimit(pubkey.toBase58(), sq.accounts.SpendingLimit.fromAccountInfo(account)[0]),
   );
 }
+
+/** En Squads v4, un límite de gasto con esta mint es SOL nativo. */
+export const NATIVE_SOL_MINT = "11111111111111111111111111111111";
+
+/**
+ * Lee los decimales de cada mint desde la red (SPL Token y Token-2022 guardan
+ * `decimals` en el byte 44). Una mint ilegible se omite: el informe muestra
+ * entonces unidades mínimas en vez de inventar decimales.
+ */
+export async function readMintDecimals(
+  conn: Connection,
+  mints: Address[],
+): Promise<Record<Address, { symbol: string; decimals: number }>> {
+  const out: Record<Address, { symbol: string; decimals: number }> = {};
+  const spl = [...new Set(mints)].filter((m) => m !== NATIVE_SOL_MINT);
+  if (mints.includes(NATIVE_SOL_MINT)) out[NATIVE_SOL_MINT] = { symbol: "SOL", decimals: 9 };
+  if (spl.length === 0) return out;
+  try {
+    const infos = await conn.getMultipleAccountsInfo(spl.map((m) => new PublicKey(m)));
+    infos.forEach((info, i) => {
+      if (info && info.data.length >= 45) {
+        const m = spl[i]!;
+        out[m] = { symbol: `tokens ${m.slice(0, 4)}…${m.slice(-4)}`, decimals: info.data[44]! };
+      }
+    });
+  } catch {
+    // Sin decimales: el motor muestra unidades mínimas.
+  }
+  return out;
+}
