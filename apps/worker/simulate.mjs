@@ -102,6 +102,7 @@ function causeOf(err) {
     const named = sq.generated.errorFromCode?.(code);
     return named ? named.name.replace(/Error$/, "") : `código ${code}`;
   }
+  if (/InsufficientFundsForRent/.test(text)) return "InsufficientFundsForRent";
   if (/insufficient (funds|lamports)/i.test(text)) return "InsufficientFunds";
   return null;
 }
@@ -357,8 +358,11 @@ for (const addr of limitAddresses) {
   if (!sl || !sl.multisig.equals(multisigPda)) continue;
   const member = [...shadows.values()].find((k) => k.publicKey.equals(sl.members[0]));
   const native = sl.mint.toBase58() === NATIVE_SOL;
-  const amountCap = BigInt(sl.remainingAmount.toString());
+  // El tope del periodo es `amount`: remainingAmount guardado puede estar
+  // desactualizado porque Squads lo reinicia al cambiar de periodo.
+  const amountCap = BigInt(sl.amount.toString());
   const destination = Keypair.generate().publicKey;
+  await airdrop(destination, 0.01); // exenta de renta: el resultado depende solo del límite
   let decimals = 9;
   if (!native) {
     const mintInfo = await conn.getAccountInfo(sl.mint);
@@ -402,7 +406,9 @@ for (const addr of limitAddresses) {
       throw err;
     }
     const sig = await conn.sendTransaction(tx);
-    await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight: (await conn.getLatestBlockhash()).lastValidBlockHeight }, "confirmed");
+    const conf = await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight: (await conn.getLatestBlockhash()).lastValidBlockHeight }, "confirmed");
+    // confirmTransaction no lanza si la transacción falló: hay que mirar err.
+    if (conf.value.err) throw new Error(`confirmación: ${JSON.stringify(conf.value.err)}`);
   };
   const newDest = await attempt(() => use(1n));
   evidence("spending_limits", {
@@ -413,9 +419,9 @@ for (const addr of limitAddresses) {
   if (amountCap < BigInt(Number.MAX_SAFE_INTEGER)) {
     const over = await attempt(() => use(amountCap + 1n));
     evidence("spending_limits", {
-      description: `El mismo miembro intentó mover más que el tope restante del límite ${short(addr)}.`,
+      description: `El mismo miembro intentó mover más que el tope del periodo del límite ${short(addr)}.`,
       outcome: over.outcome,
-      ...(over.rejectionCause ? { rejectionCause: over.rejectionCause } : {}),
+      ...(over.rejectionCause ? { rejectionCause: over.rejectionCause, raw: over.raw } : {}),
     });
   }
 }
