@@ -7,6 +7,8 @@
 // error de Squads que lo produjo; un rechazo sin causa identificada se marca
 // como tal y el motor no lo cuenta como evidencia.
 //
+// Requiere un fork NUEVO por verificación: el script sustituye llaves y no es
+// idempotente sobre un fork ya usado (run.sh reinicia Surfpool).
 // Uso: node simulate.mjs <multisig> <transactionIndex>  (RPC_URL=http://127.0.0.1:8899)
 // Salida: JSON en stdout { ok, evidenceByRule, observedAfter, steps }.
 import * as sq from "@sqds/multisig";
@@ -17,6 +19,7 @@ import {
   PublicKey,
   SystemProgram,
   TransactionMessage,
+  VersionedTransaction,
 } from "@solana/web3.js";
 
 const RPC = process.env.RPC_URL ?? "http://127.0.0.1:8899";
@@ -380,12 +383,27 @@ for (const addr of limitAddresses) {
     await airdrop(vault, Number(amountCap) / LAMPORTS_PER_SOL + 1);
   }
   const tokenProgram = native ? undefined : (await conn.getAccountInfo(sl.mint)).owner;
-  const use = (amount) =>
-    sq.rpc.spendingLimitUse({
-      connection: conn, feePayer: payer, member, multisigPda, spendingLimit: address,
+  // Instrucción construida a mano y simulada antes de enviar: el envoltorio de
+  // errores del SDK oculta los logs en la ruta SPL.
+  const use = async (amount) => {
+    const ix = sq.instructions.spendingLimitUse({
+      multisigPda, member: member.publicKey, spendingLimit: address,
       mint: native ? undefined : sl.mint, vaultIndex: sl.vaultIndex, amount: Number(amount), decimals, destination,
-      tokenProgram, sendOptions: SEND,
+      tokenProgram,
     });
+    const { blockhash } = await conn.getLatestBlockhash();
+    const msg = new TransactionMessage({ payerKey: payer.publicKey, recentBlockhash: blockhash, instructions: [ix] }).compileToV0Message();
+    const tx = new VersionedTransaction(msg);
+    tx.sign([payer, member]);
+    const sim = await conn.simulateTransaction(tx, { sigVerify: false });
+    if (sim.value.err) {
+      const err = new Error(`simulación: ${JSON.stringify(sim.value.err)}`);
+      Object.defineProperty(err, "transactionLogs", { value: sim.value.logs ?? [] });
+      throw err;
+    }
+    const sig = await conn.sendTransaction(tx);
+    await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight: (await conn.getLatestBlockhash()).lastValidBlockHeight }, "confirmed");
+  };
   const newDest = await attempt(() => use(1n));
   evidence("spending_limits", {
     description: `Un miembro del límite ${short(addr)} movió la unidad mínima a una dirección recién creada, sin propuesta.`,
