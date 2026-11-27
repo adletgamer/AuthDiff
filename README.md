@@ -33,7 +33,7 @@ docs/                    Arquitectura, sprints y estrategia
 
 ## Trabajo previo al evento vs. durante el evento
 
-El corte será el tag `hackathon-start`, creado al inicio del 27 de noviembre.
+El corte es el commit `fdcf9b9` (27 de noviembre, inicio del evento): todo lo anterior es trabajo previo.
 
 Antes del evento (20 al 26 de noviembre):
 

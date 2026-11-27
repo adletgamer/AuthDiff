@@ -1,12 +1,119 @@
-// Frontera con Squads v4. Aquí, y solo aquí, se usará @sqds/multisig
+// Frontera con Squads v4. Aquí, y solo aquí, se usa @sqds/multisig
 // (que depende de @solana/web3.js 1.x). Hacia fuera solo salen tipos de
 // @authdiff/domain: strings base58 y enteros serializados.
-//
-// Pendiente del spike del Sprint 0 (ver docs/SPRINTS.md): fijar versiones y
-// demostrar lectura y decodificación de una config transaction en devnet.
-import type { Address, Cluster, ConfigAction, MultisigSnapshot } from "@authdiff/domain";
+import * as sq from "@sqds/multisig";
+import { PublicKey, type AccountInfo, type Connection } from "@solana/web3.js";
+import { createHash } from "node:crypto";
+import bs58 from "bs58";
+import type {
+  Address,
+  Cluster,
+  ConfigAction,
+  MemberPermissions,
+  MultisigSnapshot,
+  SpendingLimitSnapshot,
+  SpendingPeriod,
+  StateCapture,
+} from "@authdiff/domain";
 
 export const SQUADS_V4_PROGRAM_ID = "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf";
+const DEFAULT_PUBKEY = PublicKey.default.toBase58();
+
+/** Bits de Permissions en Squads v4. */
+const MASK = { initiate: 1, vote: 2, execute: 4 } as const;
+
+export function permissionsFromMask(mask: number): MemberPermissions {
+  return {
+    initiate: (mask & MASK.initiate) !== 0,
+    vote: (mask & MASK.vote) !== 0,
+    execute: (mask & MASK.execute) !== 0,
+  };
+}
+
+const PERIOD: Record<number, SpendingPeriod> = {
+  [sq.types.Period.OneTime]: "one_time",
+  [sq.types.Period.Day]: "day",
+  [sq.types.Period.Week]: "week",
+  [sq.types.Period.Month]: "month",
+};
+
+function bignumToString(value: { toString(): string } | number | bigint): string {
+  return BigInt(value.toString()).toString();
+}
+
+export function mapSpendingLimit(address: Address, acc: sq.accounts.SpendingLimit): SpendingLimitSnapshot {
+  return {
+    address,
+    vaultIndex: acc.vaultIndex,
+    mint: acc.mint.toBase58(),
+    amount: bignumToString(acc.amount),
+    period: PERIOD[acc.period] ?? "one_time",
+    members: acc.members.map((m) => m.toBase58()),
+    destinations: acc.destinations.map((d) => d.toBase58()),
+  };
+}
+
+export function mapMultisig(
+  address: Address,
+  acc: sq.accounts.Multisig,
+  spendingLimits: SpendingLimitSnapshot[] = [],
+): MultisigSnapshot {
+  const authority = acc.configAuthority.toBase58();
+  return {
+    address,
+    threshold: acc.threshold,
+    timeLockSeconds: acc.timeLock,
+    configAuthority: authority === DEFAULT_PUBKEY ? null : authority,
+    members: acc.members.map((m) => ({
+      address: m.key.toBase58(),
+      permissions: permissionsFromMask(m.permissions.mask),
+    })),
+    spendingLimits,
+  };
+}
+
+/** Traduce las acciones del SDK a ConfigAction. Lo que no sabemos interpretar queda como Unsupported. */
+export function mapConfigActions(multisigPda: Address, actions: sq.types.ConfigAction[]): ConfigAction[] {
+  const msPk = new PublicKey(multisigPda);
+  return actions.map((a): ConfigAction => {
+    switch (a.__kind) {
+      case "AddMember":
+        return {
+          kind: "AddMember",
+          member: { address: a.newMember.key.toBase58(), permissions: permissionsFromMask(a.newMember.permissions.mask) },
+        };
+      case "RemoveMember":
+        return { kind: "RemoveMember", address: a.oldMember.toBase58() };
+      case "ChangeThreshold":
+        return { kind: "ChangeThreshold", newThreshold: a.newThreshold };
+      case "SetTimeLock":
+        return { kind: "SetTimeLock", newTimeLockSeconds: a.newTimeLock };
+      case "AddSpendingLimit": {
+        const [pda] = sq.getSpendingLimitPda({ multisigPda: msPk, createKey: a.createKey });
+        return {
+          kind: "AddSpendingLimit",
+          spendingLimit: {
+            address: pda.toBase58(),
+            vaultIndex: a.vaultIndex,
+            mint: a.mint.toBase58(),
+            amount: bignumToString(a.amount),
+            period: PERIOD[a.period] ?? "one_time",
+            members: a.members.map((m) => m.toBase58()),
+            destinations: a.destinations.map((d) => d.toBase58()),
+          },
+        };
+      }
+      case "RemoveSpendingLimit":
+        return { kind: "RemoveSpendingLimit", address: a.spendingLimit.toBase58() };
+      default:
+        return { kind: "Unsupported", description: (a as { __kind: string }).__kind };
+    }
+  });
+}
+
+export function sha256(data: Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
+}
 
 export interface ProposalRef {
   cluster: Cluster;
@@ -14,20 +121,82 @@ export interface ProposalRef {
   transactionIndex: string;
 }
 
-export interface DecodedConfigProposal {
+export interface CapturedProposal {
   ref: ProposalRef;
   proposalAddress: Address;
   configTransactionAddress: Address;
-  /** Bytes crudos de la cuenta, en base64, para el registro de evidencia. */
-  rawAccountBase64: string;
+  proposalStatus: string;
+  before: MultisigSnapshot;
   actions: ConfigAction[];
+  capture: StateCapture;
+  /** Bytes crudos en base64 por dirección, para guardar como evidencia. */
+  raw: Record<Address, string>;
 }
 
-export interface SquadsReader {
-  readMultisig(cluster: Cluster, multisig: Address): Promise<MultisigSnapshot>;
-  readConfigProposal(ref: ProposalRef): Promise<DecodedConfigProposal>;
+export class ProposalNotFoundError extends Error {}
+export class NotAConfigTransactionError extends Error {}
+
+/**
+ * Lee en una sola llamada getMultipleAccounts el multisig, la config
+ * transaction y la propuesta, así comparten el mismo contexto de lectura.
+ */
+export async function captureConfigProposal(conn: Connection, ref: ProposalRef): Promise<CapturedProposal> {
+  const multisigPda = new PublicKey(ref.multisig);
+  const index = BigInt(ref.transactionIndex);
+  const [txPda] = sq.getTransactionPda({ multisigPda, index });
+  const [proposalPda] = sq.getProposalPda({ multisigPda, transactionIndex: index });
+
+  const res = await conn.getMultipleAccountsInfoAndContext([multisigPda, txPda, proposalPda], "confirmed");
+  const [msInfo, txInfo, propInfo] = res.value;
+  if (!msInfo) throw new ProposalNotFoundError(`No existe el multisig ${ref.multisig}`);
+  if (!txInfo) throw new ProposalNotFoundError(`No existe la transacción ${ref.transactionIndex}`);
+
+  const ms = sq.accounts.Multisig.fromAccountInfo(msInfo)[0];
+  let cfg: sq.accounts.ConfigTransaction;
+  try {
+    cfg = sq.accounts.ConfigTransaction.fromAccountInfo(txInfo)[0];
+  } catch {
+    throw new NotAConfigTransactionError(
+      `La transacción ${ref.transactionIndex} no es una config transaction; el MVP solo cubre cambios de configuración`,
+    );
+  }
+  const proposalStatus = propInfo ? sq.accounts.Proposal.fromAccountInfo(propInfo)[0].status.__kind : "None";
+
+  const limits = await readSpendingLimits(conn, multisigPda);
+
+  const infos: [PublicKey, AccountInfo<Buffer> | null][] = [
+    [multisigPda, msInfo],
+    [txPda, txInfo],
+    [proposalPda, propInfo ?? null],
+  ];
+  return {
+    ref,
+    proposalAddress: proposalPda.toBase58(),
+    configTransactionAddress: txPda.toBase58(),
+    proposalStatus,
+    before: mapMultisig(ref.multisig, ms, limits),
+    actions: mapConfigActions(ref.multisig, cfg.actions),
+    capture: {
+      slot: res.context.slot,
+      accounts: infos.map(([pk, info]) => ({ address: pk.toBase58(), sha256: info ? sha256(info.data) : null })),
+      // Una sola lectura de getMultipleAccounts: mismo contexto. Los límites
+      // de gasto se leen aparte y se declaran en la cobertura si existen.
+      consistent: true,
+    },
+    raw: Object.fromEntries(infos.filter(([, i]) => i).map(([pk, i]) => [pk.toBase58(), i!.data.toString("base64")])),
+  };
 }
 
-export function notImplemented(): never {
-  throw new Error("squads-adapter: pendiente del spike de compatibilidad (Sprint 0)");
+/** Límites de gasto existentes del multisig (offset 8 = campo multisig tras el discriminador). */
+export async function readSpendingLimits(conn: Connection, multisigPda: PublicKey): Promise<SpendingLimitSnapshot[]> {
+  const accounts = await conn.getProgramAccounts(new PublicKey(SQUADS_V4_PROGRAM_ID), {
+    commitment: "confirmed",
+    filters: [
+      { memcmp: { offset: 0, bytes: bs58.encode(Uint8Array.from(sq.accounts.spendingLimitDiscriminator)) } },
+      { memcmp: { offset: 8, bytes: multisigPda.toBase58() } },
+    ],
+  });
+  return accounts.map(({ pubkey, account }) =>
+    mapSpendingLimit(pubkey.toBase58(), sq.accounts.SpendingLimit.fromAccountInfo(account)[0]),
+  );
 }
