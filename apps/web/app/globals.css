@@ -140,3 +140,15 @@ details ul { margin: 12px 0 0; padding-left: 20px; display: flex; flex-direction
 }
 .campo input.mono { font-family: var(--f-mono); font-size: 14px; }
 .campo input:focus-visible, .campo select:focus-visible { outline: 3px solid var(--indigo); outline-offset: 1px; }
+
+/* Resultado de una operación simulada: texto + borde, nunca solo color. */
+.sim {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border: 1.5px solid var(--pizarra);
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sim-rechazada { border-style: dashed; }

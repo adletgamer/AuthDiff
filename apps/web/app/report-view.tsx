@@ -93,8 +93,16 @@ export function ReportView({ report, discardHref = "/" }: { report: Verification
                     <li key={j}>
                       {e.kind === "decoded_instruction" && "Instrucción decodificada: "}
                       {e.kind === "state_diff" && "Diferencia de estado: "}
-                      {e.kind === "simulated_operation" && "Operación simulada: "}
-                      <span className="mono">{e.description}</span>
+                      {e.kind === "simulated_operation" ? (
+                        <>
+                          Operación simulada: {e.description}{" "}
+                          <span className={e.outcome === "accepted" ? "sim sim-aceptada" : "sim sim-rechazada"}>
+                            {e.outcome === "accepted" ? "Se ejecutó" : `Rechazada por Squads: ${e.rejectionCause}`}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="mono">{e.description}</span>
+                      )}
                     </li>
                   ))}
                 </ul>

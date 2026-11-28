@@ -119,6 +119,18 @@ export interface Finding {
   after: string;
   message: string;
   evidence: Evidence[];
+  /** Cuenta concreta a la que se refiere el hallazgo (por ejemplo, un límite de gasto). */
+  subject?: Address;
+}
+
+/** Resultado del worker de simulación (fork de Surfpool con llaves sustitutas). */
+export interface SimulationResult {
+  /** Evidencia de operaciones simuladas, por ruleId. */
+  evidenceByRule: Record<string, Evidence[]>;
+  /** Configuración leída del fork después de ejecutar la propuesta. */
+  observedAfter: { threshold: number; timeLockSeconds: number; voters: number; configAuthority: Address | null };
+  /** true si la propuesta se ejecutó en el fork; false si ya estaba ejecutada o no pudo ejecutarse. */
+  executedHere: boolean;
 }
 
 export interface StateCapture {

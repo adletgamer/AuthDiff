@@ -63,3 +63,31 @@ test("releer una propuesta ya ejecutada no duplica el límite de gasto", () => {
   const report = evaluate({ ...agentSpendingLimit, before: executed });
   assert.match(report.summary, /^Incumple \d+ regla/);
 });
+
+test("simulación: evidencia por límite, rechazos sin causa descartados y discrepancia no concluyente", () => {
+  const add = agentSpendingLimit.actions.find((a) => a.kind === "AddSpendingLimit");
+  assert.ok(add && add.kind === "AddSpendingLimit");
+  const tag = `${add.spendingLimit.address.slice(0, 4)}…${add.spendingLimit.address.slice(-4)}`;
+  const sim = (observedThreshold: number) => ({
+    executedHere: true,
+    observedAfter: { threshold: observedThreshold, timeLockSeconds: agentSpendingLimit.before.timeLockSeconds, voters: 5, configAuthority: null },
+    evidenceByRule: {
+      spending_limits: [
+        { kind: "simulated_operation" as const, simulated: true, description: `Un miembro del límite ${tag} pagó a una dirección nueva.`, outcome: "accepted" as const },
+        { kind: "simulated_operation" as const, simulated: true, description: `Límite ZZZZ…ZZZZ de otra cuenta.`, outcome: "accepted" as const },
+        { kind: "simulated_operation" as const, simulated: true, description: `Un miembro del límite ${tag} falló.`, outcome: "rejected" as const, rejectionCause: "sin identificar" },
+      ],
+    },
+  });
+
+  const ok = evaluate({ ...agentSpendingLimit, simulation: sim(agentSpendingLimit.before.threshold) });
+  const limit = ok.findings.find((f) => f.ruleId === "spending_limits");
+  assert.ok(limit);
+  const simulated = limit.evidence.filter((e) => e.simulated);
+  assert.equal(simulated.length, 1, "solo la evidencia de su propio límite, sin el rechazo sin causa");
+  assert.ok(ok.coverage.limitations.some((l) => /se descartó/.test(l)));
+  assert.equal(ok.verdict, "POLICY_VIOLATION");
+
+  const off = evaluate({ ...agentSpendingLimit, simulation: sim(agentSpendingLimit.before.threshold + 1) });
+  assert.ok(off.findings.some((f) => f.ruleId === "state_consistency" && f.status === "inconclusive"));
+});

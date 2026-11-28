@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { CreateVerificationRequest } from "@authdiff/api-contracts";
 import { runVerification, VerificationInputError } from "@/lib/verify";
-import { findByIdempotencyKey, hashKey, saveVerification } from "@/lib/db";
+import { findByIdempotencyKey, hashKey, saveVerification, simulationEnabled } from "@/lib/db";
 import { resolveOrganization } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -39,11 +39,11 @@ export async function POST(req: NextRequest) {
     if (previous.request_hash !== requestHash) {
       return problem(409, "La clave de idempotencia ya se usó con otro contenido");
     }
-    return NextResponse.json({ verificationId: previous.id, status: "completed", report: previous.reports?.report ?? null });
+    return NextResponse.json({ verificationId: previous.id, report: previous.reports?.report ?? null });
   }
 
   try {
-    const { report, capture } = await runVerification({
+    const { report, capture, input: evaluationInput } = await runVerification({
       cluster: input.cluster,
       multisig: input.multisigAddress,
       transactionIndex: input.transactionIndex,
@@ -57,9 +57,19 @@ export async function POST(req: NextRequest) {
       proposal: capture.proposalAddress,
       checks: input.checks ?? report.coverage.checked,
       report,
+      evaluationInput,
+      transactionIndex: input.transactionIndex,
     });
+    const simulating = verificationId !== null && simulationEnabled();
     return NextResponse.json(
-      { verificationId: verificationId ?? report.id, status: "completed", persisted: verificationId !== null, report },
+      {
+        verificationId: verificationId ?? report.id,
+        // "simulating": el informe ya es válido por decodificación; la versión con
+        // operaciones simuladas llega en GET .../report cuando el worker termina.
+        status: simulating ? "simulating" : "completed",
+        persisted: verificationId !== null,
+        report,
+      },
       { status: 201 },
     );
   } catch (e) {

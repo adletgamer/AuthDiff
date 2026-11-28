@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { loadReport } from "@/lib/db";
+import { loadVerification } from "@/lib/db";
+import { reevaluate } from "@/lib/verify";
 import { resolveOrganization } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -10,7 +11,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!orgId) return NextResponse.json({ title: "Falta una API key válida" }, { status: 401 });
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ title: "Id inválido" }, { status: 400 });
-  const report = await loadReport(id, orgId);
-  if (!report) return NextResponse.json({ title: "Informe no encontrado" }, { status: 404 });
-  return NextResponse.json(report);
+  const loaded = await loadVerification(id, orgId, reevaluate);
+  if (!loaded) return NextResponse.json({ title: "Informe no encontrado" }, { status: 404 });
+  return NextResponse.json({ status: loaded.status, report: loaded.report });
 }

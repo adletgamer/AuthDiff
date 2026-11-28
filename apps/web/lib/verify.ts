@@ -3,8 +3,8 @@
 // se añade como evidencia en el workflow del Sprint 2.
 import { Connection } from "@solana/web3.js";
 import { randomUUID } from "node:crypto";
-import type { Cluster, PolicyVersion, VerificationReport } from "@authdiff/domain";
-import { evaluate, POLICY, TOKENS } from "@authdiff/verification";
+import type { Cluster, PolicyVersion, SimulationResult, VerificationReport } from "@authdiff/domain";
+import { evaluate, POLICY, TOKENS, type EvaluationInput } from "@authdiff/verification";
 import {
   captureConfigProposal,
   NotAConfigTransactionError,
@@ -28,6 +28,17 @@ export class VerificationInputError extends Error {}
 export interface VerificationResult {
   report: VerificationReport;
   capture: CapturedProposal;
+  /** Entrada exacta del motor: se guarda para re-evaluar con la simulación. */
+  input: EvaluationInput;
+}
+
+/** Re-evalúa la misma entrada con el resultado del worker. Determinista. */
+export function reevaluate(input: EvaluationInput, simulation: SimulationResult | null, failure?: string): VerificationReport {
+  return evaluate({
+    ...input,
+    ...(simulation ? { simulation } : {}),
+    extraLimitations: [...(input.extraLimitations ?? []), ...(failure ? [failure] : [])],
+  });
 }
 
 export async function runVerification(params: {
@@ -71,7 +82,7 @@ export async function runVerification(params: {
   ];
   const tokens = { ...(await readMintDecimals(conn, mints)), ...TOKENS };
 
-  const report = evaluate({
+  const input: EvaluationInput = {
     reportId: randomUUID(),
     createdAt: new Date().toISOString(),
     subject: {
@@ -88,6 +99,6 @@ export async function runVerification(params: {
     stateCapture: capture.capture,
     scenario: "live",
     extraLimitations,
-  });
-  return { report, capture };
+  };
+  return { report: evaluate(input), capture, input };
 }

@@ -8,6 +8,7 @@ import {
   type MultisigSnapshot,
   type PolicyVersion,
   type ReportSubject,
+  type SimulationResult,
   type SpendingLimitSnapshot,
   type StateCapture,
   type Verdict,
@@ -30,8 +31,8 @@ export interface EvaluationInput {
   tokens: Record<Address, TokenInfo>;
   stateCapture: StateCapture;
   scenario: "demo" | "live";
-  /** Evidencia de operaciones simuladas que aporta el worker, por ruleId. */
-  simulatedEvidence?: Record<string, Evidence[]>;
+  /** Resultado del worker de simulación, si ya corrió. */
+  simulation?: SimulationResult;
   /** Límites de cobertura detectados al leer el estado (por ejemplo, límites de gasto no leídos). */
   extraLimitations?: string[];
 }
@@ -235,6 +236,7 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
     evidence.push(diff(describeLimit(limit, input.tokens)));
     const base = {
       ruleId: "spending_limits",
+      subject: limit.address,
       capability: "Gastar sin propuesta (límites de gasto)",
       before: isNew ? "Nadie con este límite" : describeLimit(limit, input.tokens),
       after: describeLimit(limit, input.tokens),
@@ -356,10 +358,49 @@ export function evaluate(input: EvaluationInput): VerificationReport {
     });
   }
 
-  if (input.simulatedEvidence) {
+  const simLimitations: string[] = [];
+  if (input.simulation) {
+    const sim = input.simulation;
+    let discarded = 0;
     for (const f of findings) {
-      const extra = input.simulatedEvidence[f.ruleId];
-      if (extra) f.evidence.push(...extra);
+      for (const e of sim.evidenceByRule[f.ruleId] ?? []) {
+        // Un rechazo sin causa identificada no es evidencia.
+        if (e.outcome === "rejected" && (!e.rejectionCause || e.rejectionCause === "sin identificar")) {
+          discarded++;
+          continue;
+        }
+        // La evidencia de un límite concreto va solo a su hallazgo.
+        if (f.subject && !e.description.includes(shortAddress(f.subject))) continue;
+        f.evidence.push(e);
+      }
+    }
+    if (discarded > 0) {
+      simLimitations.push(
+        `${discarded} ${discarded === 1 ? "operación simulada se descartó" : "operaciones simuladas se descartaron"} porque su rechazo no tiene una causa identificada.`,
+      );
+    }
+    const execution = (sim.evidenceByRule["state_consistency"] ?? [])[0];
+    if (execution?.outcome === "rejected") {
+      simLimitations.push(`La propuesta no pudo ejecutarse en el fork (${execution.rejectionCause ?? "causa sin identificar"}).`);
+    }
+    // La predicción y lo observado en el fork deben coincidir; si no, no concluimos.
+    if (sim.executedHere) {
+      const o = sim.observedAfter;
+      const mismatches: string[] = [];
+      if (o.threshold !== after.threshold) mismatches.push(`umbral ${after.threshold} previsto, ${o.threshold} observado`);
+      if (o.timeLockSeconds !== after.timeLockSeconds) mismatches.push(`demora ${after.timeLockSeconds} s prevista, ${o.timeLockSeconds} s observada`);
+      if (o.voters !== voters(after)) mismatches.push(`${voters(after)} votantes previstos, ${o.voters} observados`);
+      if (mismatches.length > 0) {
+        findings.push({
+          ruleId: "state_consistency",
+          status: "inconclusive",
+          capability: "Predicción frente a simulación",
+          before: "—",
+          after: mismatches.join("; "),
+          message: "La simulación no coincide con el estado que calculamos. No concluimos hasta entender la diferencia.",
+          evidence: execution ? [execution] : [],
+        });
+      }
     }
   }
 
@@ -375,6 +416,7 @@ export function evaluate(input: EvaluationInput): VerificationReport {
         : "Conclusiones obtenidas al decodificar la propuesta y calcular el estado resultante. Aún no se ejecutaron operaciones simuladas.",
       "Solo cubre la configuración de Squads v4 y sus límites de gasto. No interpreta programas externos.",
       ...(input.extraLimitations ?? []),
+      ...simLimitations,
     ],
   };
 

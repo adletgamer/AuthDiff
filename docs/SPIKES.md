@@ -37,3 +37,19 @@ anchor build && solana program deploy target/deploy/authdiff_guard.so \
   --program-id target/deploy/authdiff_guard-keypair.json -u http://127.0.0.1:8899
 PROGRAM_ID=<id> node ../guard-e2e/e2e.mjs   # desde spikes/squads-surfpool
 ```
+
+## S2-1 · Simulación en fork con llaves sustitutas (27-nov-2026)
+
+`apps/worker/simulate.mjs` sobre Surfpool 1.8.0 (fork de devnet), con un fork nuevo por verificación (`run.sh`).
+Los miembros reales se sustituyen por llaves de prueba con los mismos permisos (ordenadas por bytes, como exige
+Squads), la propuesta real se ejecuta en el fork y luego se prueban operaciones concretas.
+
+| Propuesta | Resultado en el fork | Sondas |
+|---|---|---|
+| BiMq…ZVDH #1 (RemoveMember + ChangeThreshold) | Ejecutada con 1 aprobación; observado umbral 1, 2 votantes = predicción | 1 firma saca fondos al instante; demora 0 s |
+| GyMy…BbWw #1 (2× AddSpendingLimit, ya ejecutada) | Se prueba el estado actual | Ambos límites pagan a una dirección recién creada sin propuesta; superar el tope del periodo → `SpendingLimitExceeded` (6026) |
+
+Errores encontrados y corregidos: miembros sin ordenar → `NotAMember`; `RemoveMember` con la llave real → reescribir la
+ConfigTransaction; fork reutilizado entre corridas → fork nuevo obligatorio; el SDK oculta los logs en la ruta SPL →
+instrucción construida a mano y simulada; `confirmTransaction` no lanza si falla → revisar `err`; tope tomado de
+`remainingAmount` desactualizado → usar `amount`. Salidas en `apps/worker/fixtures/`.
