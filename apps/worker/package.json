@@ -1,8 +1,24 @@
 {
   "name": "@authdiff/worker",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
   "description": "Worker persistente: simula propuestas de Squads en un fork de Surfpool. No corre en Vercel Functions.",
-  "scripts": { "simulate": "node simulate.mjs" },
-  "dependencies": { "@solana/web3.js": "1.98.4", "@sqds/multisig": "2.1.4" }
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "simulate": "./run.sh",
+    "start": "node poll.mjs"
+  },
+  "dependencies": {
+    "@authdiff/domain": "workspace:*",
+    "@authdiff/squads-adapter": "workspace:*",
+    "@authdiff/verification": "workspace:*",
+    "@solana/web3.js": "1.98.4",
+    "@sqds/multisig": "2.1.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0"
+  }
 }
