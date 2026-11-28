@@ -1,0 +1,17 @@
+{
+  "_note": "Bytes reales capturados en Surfpool (fork de devnet, Squads v4) el 27 nov 2026 por spikes/squads-surfpool. Multisig 3 de 5, transacción 1 = ChangeThreshold(2) + SetTimeLock(0).",
+  "slot": 527031626,
+  "multisig": "KeWEkfNctt8ZPwaSiU1PaTmGY5rPMcjzYeKS1JC5m5A",
+  "accounts": [
+    {
+      "address": "KeWEkfNctt8ZPwaSiU1PaTmGY5rPMcjzYeKS1JC5m5A",
+      "sha256": "6a84450df58b4b112ed6c443df4cf775018edf41855ea0c27b3d5c9bd8374dcf",
+      "base64": "4HR5ukShT+wOAD5gcMeIvUeiW7JZ1NtQONE1VZyRa0pj02hYDxsFzgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAQAAAAAAAAAAAAAAAAAAAAD/BQAAAD4aIiDye6gQ0Dix3KZXjVZhbwmSaUddC9WdPRrQb3ngB17TMMkRyMTuQZSqDk3Cr14mcLqrcjLIZqcYeBqywC2iB75N3tCoiGL0buMlED67D9WKRfMJnMGSzTGehhZv+i48B9jo0NAQp0XDYWkLTTJMeIOzMObn4zVhPHyV6X/S3P4CB+rDETRhUTh3tiMED/rxa36KcwLb/3MnrPjIEg7g+qylBwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "7UTdrPQeboDBnkj3UdxxnY855NE3NrWAekfGM8CnAKA3",
+      "sha256": "e07d0b0c64ad095d370a58b7c3c283c0beb873afe9b968bf977a078ce6faae4f",
+      "base64": "XggEI3GLi3AExtxOYzOBbUtV+lvhb5fJi+oNNcmRwXCaa5fJugkJkT4aIiDye6gQ0Dix3KZXjVZhbwmSaUddC9WdPRrQb3ngAQAAAAAAAAD9AgAAAAICAAMAAAAA"
+    }
+  ]
+}

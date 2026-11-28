@@ -1,0 +1,26 @@
+{
+  "name": "@authdiff/squads-adapter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@authdiff/domain": "workspace:*",
+    "@solana/web3.js": "1.98.4",
+    "@sqds/multisig": "2.1.4",
+    "bs58": "6.0.0",
+    "@authdiff/verification": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^5.9.0"
+  }
+}
