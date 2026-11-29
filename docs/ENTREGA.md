@@ -12,6 +12,8 @@
 - [x] Servidor MCP en `/api/mcp`, probado en vivo con simulación.
 - [x] README con resumen en inglés, límites conocidos y corte previo al evento (`fdcf9b9`).
 - [x] Guion de demo: [DEMO.md](DEMO.md).
+- [x] Página `/guard`: consulta en vivo si el programa está en devnet y muestra los casos A–F.
+- [x] Prueba de humo de producción en GitHub Actions tras cada despliegue (`scripts/smoke.sh`, 16 casos).
 
 ## Lo hace el equipo
 
@@ -21,7 +23,7 @@
 
 ## Opcional, si hay tiempo
 
-- [ ] Desplegar `authdiff-guard` en devnet. Hacen falta unos 5 SOL de devnet en el pagador `CSTnHmaS78bvv7KcMgUBvWoqSMTPvAqXuSv7u95cxyUU`.
+- [ ] Desplegar `authdiff-guard` en devnet. Hacen falta unos 3 SOL de devnet en el pagador `CSTnHmaS78bvv7KcMgUBvWoqSMTPvAqXuSv7u95cxyUU`. Luego basta con un comando: `scripts/deploy-guard-devnet.sh` en el sandbox con las llaves. Ese comando despliega, corre los casos A–F en devnet y deja `guard-devnet.json` listo para pegar en `apps/web/lib/guard-results.ts`.
 - [ ] Conectar Supabase al proyecto de Vercel para que producción guarde informes y `get_report` funcione.
 - [ ] Rate limit en `/verificar?sim=1` y `/api/mcp` (Vercel Firewall) si la demo se comparte en público: cada simulación arranca un sandbox.
 

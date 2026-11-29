@@ -1,0 +1,27 @@
+name: Humo de producción
+
+# Corre los flujos reales (devnet, simulación en fork, rechazo, MCP, API v1)
+# contra producción después de cada despliegue exitoso, y bajo demanda.
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: URL a probar
+        default: https://authdiff.vercel.app
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' &&
+       github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prueba de humo
+        run: bash scripts/smoke.sh "${{ github.event.inputs.url || 'https://authdiff.vercel.app' }}"

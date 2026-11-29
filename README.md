@@ -13,7 +13,7 @@ Antes de firmar un cambio en tu multisig de Squads, AuthDiff te muestra quién p
 3. Pulsa **Simular en un fork**. En menos de un minuto la evidencia muestra operaciones reales en un fork de devnet: con 1 firma se sacan fondos al instante, cada límite paga a una dirección recién creada sin propuesta, y Squads rechaza superar el tope con `SpendingLimitExceeded`.
 4. Con [una propuesta activa](https://authdiff.vercel.app/verificar?cluster=devnet&multisig=BiMq8cEfYuEHVuoeiAGbyxgbGHCBhJeCYUwtdyVoZVDH&tx=1), el botón **Firmar un rechazo en Squads** pide a la wallet del miembro (Phantom, Solflare, Backpack) que vote en contra.
 
-Para agentes, el mismo informe está en `https://authdiff.vercel.app/api/mcp` (ver [Agentes](https://authdiff.vercel.app/agentes)).
+Para agentes, el mismo informe está en `https://authdiff.vercel.app/api/mcp` (ver [Agentes](https://authdiff.vercel.app/agentes)). El programa on-chain y sus casos están en [Guard on-chain](https://authdiff.vercel.app/guard).
 
 ## Qué hace
 
@@ -32,6 +32,7 @@ Para agentes, el mismo informe está en `https://authdiff.vercel.app/api/mcp` (v
 ## Evidencia
 
 - **CI** en cada PR: typecheck de 6 paquetes, 18 tests, `next build` y `cargo check` del guard.
+- **Humo de producción** tras cada despliegue: `scripts/smoke.sh` recorre 16 flujos reales contra devnet.
 - **Simulaciones reales** sobre devnet, guardadas en `apps/worker/fixtures/` y validadas contra el contrato en los tests.
 - **Guard probado en Surfpool**, 6 casos:
   - cumplen y se aceptan: `SetTimeLock(86400)`;
