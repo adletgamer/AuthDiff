@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/embed-worker.mjs && next dev",
+    "build": "node scripts/embed-worker.mjs && next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node scripts/embed-worker.mjs && tsc --noEmit"
   },
   "dependencies": {
     "@authdiff/api-contracts": "workspace:^",
@@ -16,6 +16,7 @@
     "@authdiff/verification": "workspace:*",
     "@solana/web3.js": "1.98.4",
     "@supabase/supabase-js": "2.119.2",
+    "@vercel/sandbox": "5.0.0",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"

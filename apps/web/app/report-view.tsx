@@ -3,7 +3,21 @@ import { shortAddress } from "@authdiff/verification";
 import { Estado, VERDICT_LABEL, VerdictGlyph } from "./components";
 
 /** Vista del informe, compartida por los escenarios de demostración y las verificaciones en vivo. */
-export function ReportView({ report, discardHref = "/" }: { report: VerificationReport; discardHref?: string }) {
+export type SimulationState =
+  | { state: "available"; href: string }
+  | { state: "running" }
+  | { state: "done" }
+  | { state: "failed"; message: string };
+
+export function ReportView({
+  report,
+  discardHref = "/",
+  simulation,
+}: {
+  report: VerificationReport;
+  discardHref?: string;
+  simulation?: SimulationState;
+}) {
   const { subject, findings } = report;
   return (
     <>
@@ -21,6 +35,7 @@ export function ReportView({ report, discardHref = "/" }: { report: Verification
             <div><dt>Política</dt><dd>{report.policy.name}, versión {report.policy.version}</dd></div>
             <div><dt>Motor</dt><dd>{report.engineVersion}</dd></div>
           </dl>
+          {simulation && <SimulationBand simulation={simulation} />}
         </div>
 
         <section aria-labelledby="veredicto" className={`veredicto v-${report.verdict}`}>
@@ -137,4 +152,36 @@ function groupMessages(list: { message: string }[]): [string, number][] {
   const m = new Map<string, number>();
   for (const f of list) m.set(f.message, (m.get(f.message) ?? 0) + 1);
   return [...m.entries()];
+}
+
+/** Estado de la simulación en un fork: icono + texto + borde, nunca solo color. */
+function SimulationBand({ simulation }: { simulation: SimulationState }) {
+  switch (simulation.state) {
+    case "available":
+      return (
+        <div className="banda-sim">
+          <p>Este informe sale de decodificar la propuesta. Para comprobarlo con operaciones reales, ejecútala en un fork de la red con firmantes de prueba.</p>
+          <a className="boton boton-primario" href={simulation.href}>Simular en un fork</a>
+        </div>
+      );
+    case "running":
+      return (
+        <div className="banda-sim" role="status" aria-live="polite">
+          <span className="sim-spinner" aria-hidden="true" />
+          <p>Simulando en un fork de la red: ejecutamos la propuesta y probamos umbral, demora y límites de gasto. Tarda menos de un minuto; el informe se actualiza solo.</p>
+        </div>
+      );
+    case "done":
+      return (
+        <div className="banda-sim banda-sim-lista" role="status">
+          <p><b>Simulación completada.</b> Las operaciones simuladas aparecen en la evidencia de cada capacidad.</p>
+        </div>
+      );
+    case "failed":
+      return (
+        <div className="banda-sim banda-sim-fallo" role="alert">
+          <p><b>La simulación no terminó.</b> {simulation.message} El informe se basa solo en la decodificación.</p>
+        </div>
+      );
+  }
 }
