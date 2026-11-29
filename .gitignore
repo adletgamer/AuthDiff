@@ -11,3 +11,4 @@ target/
 .turbo/
 test-ledger/
 .surfpool/
+*.tsbuildinfo

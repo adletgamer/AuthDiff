@@ -45,6 +45,33 @@ export const VerificationStatusResponse = z.object({
 
 export const VerdictSchema = z.enum(["PASS", "POLICY_VIOLATION", "REVIEW_REQUIRED", "INCONCLUSIVE"]);
 
+/**
+ * Salida del worker de simulación. Llega desde fuera del proceso de la web
+ * (sandbox o worker persistente): se valida antes de que toque el motor.
+ */
+const Base58 = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+export const SimulatedEvidenceSchema = z.object({
+  kind: z.literal("simulated_operation"),
+  simulated: z.literal(true),
+  description: z.string().min(1).max(400),
+  outcome: z.enum(["accepted", "rejected"]),
+  rejectionCause: z.string().min(1).max(80).optional(),
+});
+export const SimulationResultSchema = z.object({
+  executedHere: z.boolean(),
+  evidenceByRule: z.partialRecord(
+    z.enum(["min_threshold", "time_lock_range", "spending_limits", "state_consistency", "config_authority", "member_changes"]),
+    z.array(SimulatedEvidenceSchema).max(50),
+  ),
+  observedAfter: z.object({
+    threshold: z.number().int().min(0).max(65535),
+    timeLockSeconds: z.number().int().min(0),
+    voters: z.number().int().min(0).max(65535),
+    configAuthority: Base58.nullable(),
+  }),
+});
+export type SimulationResultInput = z.infer<typeof SimulationResultSchema>;
+
 export const ENDPOINTS = {
   createVerification: "POST /v1/verifications",
   getVerification: "GET /v1/verifications/{id}",
