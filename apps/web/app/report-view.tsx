@@ -1,6 +1,7 @@
 import type { VerificationReport } from "@authdiff/domain";
 import { shortAddress } from "@authdiff/verification";
 import { Estado, VERDICT_LABEL, VerdictGlyph } from "./components";
+import { RejectButton } from "./reject-button";
 
 /** Vista del informe, compartida por los escenarios de demostración y las verificaciones en vivo. */
 export type SimulationState =
@@ -13,10 +14,13 @@ export function ReportView({
   report,
   discardHref = "/",
   simulation,
+  proposalStatus,
 }: {
   report: VerificationReport;
   discardHref?: string;
   simulation?: SimulationState;
+  /** Estado de la propuesta en la red; habilita "Firmar un rechazo" si está activa. */
+  proposalStatus?: string;
 }) {
   const { subject, findings } = report;
   return (
@@ -52,15 +56,14 @@ export function ReportView({
             </ul>
           </div>
           <div className="veredicto-acciones">
-            <button
-              type="button"
-              className={`boton ${report.verdict === "POLICY_VIOLATION" ? "boton-claro" : "boton-primario"}`}
-              aria-disabled="true"
-              aria-describedby="firmar-nota"
-            >
-              Firmar un rechazo en Squads
-            </button>
-            <p className="nota" id="firmar-nota">Es una acción de gobernanza: necesita tu wallet de miembro. Llega en el Sprint 2.</p>
+            {report.verdict === "POLICY_VIOLATION" && (
+              <RejectButton
+                multisig={subject.multisig}
+                transactionIndex={subject.transactionIndex}
+                reportId={report.id}
+                disabledReason={rejectDisabledReason(report, proposalStatus)}
+              />
+            )}
             <a className="boton boton-borde" href={discardHref}>Descartar esta revisión</a>
           </div>
         </section>
@@ -184,4 +187,14 @@ function SimulationBand({ simulation }: { simulation: SimulationState }) {
         </div>
       );
   }
+}
+
+/** Por qué no se puede firmar el rechazo desde aquí; undefined si se puede. */
+function rejectDisabledReason(report: VerificationReport, proposalStatus?: string): string | undefined {
+  if (report.scenario === "demo") return "Escenario de demostración: no hay una propuesta real que rechazar.";
+  if (report.subject.cluster !== "devnet") return "En esta versión el rechazo se firma solo en devnet.";
+  if (proposalStatus !== "Active") {
+    return `La propuesta está en estado ${proposalStatus ?? "desconocido"}; solo se puede rechazar una propuesta activa.`;
+  }
+  return undefined;
 }

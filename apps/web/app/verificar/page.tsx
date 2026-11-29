@@ -40,9 +40,9 @@ async function SimulatedReport({ verification, discardHref }: { verification: Ve
   } catch (e) {
     console.error("simulación", e);
     const message = e instanceof SimulationError ? e.message : "El sandbox no respondió.";
-    return <ReportView report={verification.report} discardHref={discardHref} simulation={{ state: "failed", message }} />;
+    return <ReportView report={verification.report} discardHref={discardHref} simulation={{ state: "failed", message }} proposalStatus={verification.capture.proposalStatus} />;
   }
-  return <ReportView report={report} discardHref={discardHref} simulation={{ state: "done" }} />;
+  return <ReportView report={report} discardHref={discardHref} simulation={{ state: "done" }} proposalStatus={verification.capture.proposalStatus} />;
 }
 
 export default async function Verificar({ searchParams }: { searchParams: Promise<Search> }) {
@@ -94,10 +94,11 @@ export default async function Verificar({ searchParams }: { searchParams: Promis
             report={res.verification.report}
             discardHref="/verificar"
             simulation={simEnabled ? { state: "available", href: `${base}&sim=1` } : undefined}
+            proposalStatus={res.verification.capture.proposalStatus}
           />
         )}
         {res?.kind === "ok" && wantsSim && (
-          <Suspense fallback={<ReportView report={res.verification.report} discardHref="/verificar" simulation={{ state: "running" }} />}>
+          <Suspense fallback={<ReportView report={res.verification.report} discardHref="/verificar" simulation={{ state: "running" }} proposalStatus={res.verification.capture.proposalStatus} />}>
             <SimulatedReport verification={res.verification} discardHref="/verificar" />
           </Suspense>
         )}
