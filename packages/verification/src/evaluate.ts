@@ -441,8 +441,9 @@ export function toToolResult(report: VerificationReport) {
     report_id: report.id,
     verdict: report.verdict,
     summary: report.summary,
-    violated_rules: report.findings.filter((f) => f.status === "violation").map((f) => f.ruleId),
-    review_rules: report.findings.filter((f) => f.status === "review").map((f) => f.ruleId),
+    // Reglas únicas: dos límites de gasto que incumplen son una sola regla.
+    violated_rules: [...new Set(report.findings.filter((f) => f.status === "violation").map((f) => f.ruleId))],
+    review_rules: [...new Set(report.findings.filter((f) => f.status === "review").map((f) => f.ruleId))],
     limitations: report.coverage.limitations,
   };
 }
