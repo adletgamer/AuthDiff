@@ -2,8 +2,10 @@ name: Humo de producción
 
 # Corre los flujos reales (devnet, simulación en fork, rechazo, MCP, API v1)
 # contra producción después de cada despliegue exitoso, y bajo demanda.
+# Vercel reporta los despliegues como commit status "Vercel" (no como
+# deployments de GitHub); un status de éxito sobre main es producción.
 on:
-  deployment_status:
+  status:
   workflow_dispatch:
     inputs:
       url:
@@ -17,8 +19,9 @@ jobs:
   smoke:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.deployment_status.state == 'success' &&
-       github.event.deployment.environment == 'Production')
+      (github.event.context == 'Vercel' &&
+       github.event.state == 'success' &&
+       contains(github.event.branches.*.name, 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
