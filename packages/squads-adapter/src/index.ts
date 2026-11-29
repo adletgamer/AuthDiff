@@ -2,7 +2,7 @@
 // (que depende de @solana/web3.js 1.x). Hacia fuera solo salen tipos de
 // @authdiff/domain: strings base58 y enteros serializados.
 import * as sq from "@sqds/multisig";
-import { PublicKey, type AccountInfo, type Connection } from "@solana/web3.js";
+import { PublicKey, TransactionMessage, VersionedTransaction, type AccountInfo, type Connection } from "@solana/web3.js";
 import { createHash } from "node:crypto";
 import bs58 from "bs58";
 import type {
@@ -240,4 +240,65 @@ export async function readMintDecimals(
     // Sin decimales: el motor muestra unidades mínimas.
   }
   return out;
+}
+
+// ---------- Rechazo firmado por un miembro ----------
+
+export class RejectNotAllowedError extends Error {}
+
+/**
+ * Mensaje sin firmar de `proposal_reject`. Puro: sin RPC, para poder probarlo.
+ * El memo deja constancia on-chain de que el rechazo vino de un informe de AuthDiff.
+ */
+export function buildRejectMessage(params: {
+  multisig: Address;
+  transactionIndex: string;
+  member: Address;
+  recentBlockhash: string;
+  memo?: string;
+}): VersionedTransaction {
+  const ix = sq.instructions.proposalReject({
+    multisigPda: new PublicKey(params.multisig),
+    transactionIndex: BigInt(params.transactionIndex),
+    member: new PublicKey(params.member),
+    memo: params.memo,
+  });
+  const message = new TransactionMessage({
+    payerKey: new PublicKey(params.member),
+    recentBlockhash: params.recentBlockhash,
+    instructions: [ix],
+  }).compileToV0Message();
+  return new VersionedTransaction(message);
+}
+
+/**
+ * Prepara el rechazo de una propuesta para que lo firme la wallet del miembro.
+ * Comprueba en la red que la propuesta sigue activa y que la wallet puede votar;
+ * así el error se explica antes de pedir una firma.
+ */
+export async function prepareReject(
+  conn: Connection,
+  params: { multisig: Address; transactionIndex: string; member: Address; memo?: string },
+): Promise<{ transaction: string; lastValidBlockHeight: number }> {
+  const msPk = new PublicKey(params.multisig);
+  const memberPk = new PublicKey(params.member);
+  const [proposalPda] = sq.getProposalPda({ multisigPda: msPk, transactionIndex: BigInt(params.transactionIndex) });
+  const [msInfo, propInfo] = await conn.getMultipleAccountsInfo([msPk, proposalPda]);
+  if (!msInfo) throw new RejectNotAllowedError("El multisig no existe en esta red.");
+  if (!propInfo) throw new RejectNotAllowedError("La propuesta no existe: no hay nada que rechazar.");
+  const [ms] = sq.accounts.Multisig.fromAccountInfo(msInfo);
+  const [proposal] = sq.accounts.Proposal.fromAccountInfo(propInfo);
+  if (proposal.status.__kind !== "Active") {
+    throw new RejectNotAllowedError(`La propuesta está en estado ${proposal.status.__kind}; solo se puede rechazar una propuesta activa.`);
+  }
+  const member = ms.members.find((m) => m.key.equals(memberPk));
+  if (!member || !permissionsFromMask(member.permissions.mask).vote) {
+    throw new RejectNotAllowedError("Esta wallet no es un miembro con permiso de voto en el multisig.");
+  }
+  if (proposal.rejected.some((k) => k.equals(memberPk))) {
+    throw new RejectNotAllowedError("Esta wallet ya rechazó la propuesta.");
+  }
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+  const tx = buildRejectMessage({ ...params, recentBlockhash: blockhash });
+  return { transaction: Buffer.from(tx.serialize()).toString("base64"), lastValidBlockHeight };
 }

@@ -72,8 +72,18 @@ export const SimulationResultSchema = z.object({
 });
 export type SimulationResultInput = z.infer<typeof SimulationResultSchema>;
 
+/** Rechazo firmado por un miembro: solo devnet en esta versión. */
+export const PrepareRejectRequest = z.object({
+  cluster: z.literal("devnet"),
+  multisigAddress: Base58,
+  transactionIndex: z.string().regex(/^\d{1,19}$/),
+  member: Base58,
+  reportId: z.string().max(64).optional(),
+});
+
 export const ENDPOINTS = {
   createVerification: "POST /v1/verifications",
+  prepareReject: "POST /v1/rejections",
   getVerification: "GET /v1/verifications/{id}",
   getReport: "GET /v1/verifications/{id}/report",
   revalidate: "POST /v1/verifications/{id}/revalidations",
