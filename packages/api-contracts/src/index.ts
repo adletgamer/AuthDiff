@@ -90,5 +90,5 @@ export const ENDPOINTS = {
   createPolicy: "POST /v1/policies",
   publishPolicyVersion: "POST /v1/policies/{id}/versions",
   capabilities: "GET /v1/capabilities",
-  mcp: "/mcp",
+  mcp: "/api/mcp",
 } as const;

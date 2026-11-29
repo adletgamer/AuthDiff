@@ -91,3 +91,12 @@ test("simulación: evidencia por límite, rechazos sin causa descartados y discr
   const off = evaluate({ ...agentSpendingLimit, simulation: sim(agentSpendingLimit.before.threshold + 1) });
   assert.ok(off.findings.some((f) => f.ruleId === "state_consistency" && f.status === "inconclusive"));
 });
+
+test("toToolResult no repite reglas cuando varios hallazgos incumplen la misma", () => {
+  const base = evaluate(agentSpendingLimit);
+  const limit = base.findings.find((f) => f.ruleId === "spending_limits");
+  assert.ok(limit);
+  const twice = { ...base, findings: [...base.findings, { ...limit, subject: "otro" }] };
+  const rules = toToolResult(twice).violated_rules;
+  assert.equal(rules.filter((r) => r === "spending_limits").length, 1);
+});

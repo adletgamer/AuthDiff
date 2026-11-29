@@ -14,13 +14,16 @@
     "@authdiff/domain": "workspace:*",
     "@authdiff/squads-adapter": "workspace:^",
     "@authdiff/verification": "workspace:*",
+    "@modelcontextprotocol/server": "^2",
     "@solana/web3.js": "1.98.4",
     "@supabase/supabase-js": "2.119.2",
     "@vercel/sandbox": "5.0.0",
     "@wallet-standard/app": "^1.1.1",
+    "mcp-handler": "2.4.0",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
