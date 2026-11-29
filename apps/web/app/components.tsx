@@ -12,7 +12,7 @@ export function Logo({ size = 28, mono = false }: { size?: number; mono?: boolea
   );
 }
 
-export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verificar" }) {
+export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verificar" | "guard" }) {
   return (
     <header className="cabecera">
       <div className="contenedor cabecera-fila">
@@ -24,6 +24,7 @@ export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verif
           <Link href="/verificar" aria-current={actual === "verificar" ? "page" : undefined}>Verificar</Link>
           <Link href="/" aria-current={actual === "propuestas" ? "page" : undefined}>Demostración</Link>
           <Link href="/agentes" aria-current={actual === "agentes" ? "page" : undefined}>Agentes</Link>
+          <Link href="/guard" aria-current={actual === "guard" ? "page" : undefined}>Guard on-chain</Link>
         </nav>
         <span className="red">Squads v4 en devnet y mainnet</span>
       </div>
@@ -45,7 +46,7 @@ const STATUS_LABEL: Record<FindingStatus, string> = {
   inconclusive: "No concluyente",
 };
 
-function Glyph({ kind, size }: { kind: FindingStatus; size: number }) {
+export function Glyph({ kind, size }: { kind: FindingStatus; size: number }) {
   const common = { width: size, height: size, viewBox: "0 0 20 20", "aria-hidden": true as const };
   const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 2.4, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   switch (kind) {

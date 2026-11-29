@@ -30,7 +30,10 @@ jobs:
         run: |
           node --check apps/worker/simulate.mjs
           node --check apps/worker/poll.mjs
+          node --check apps/worker/guard-demo.mjs
           bash -n apps/worker/run.sh
+          bash -n scripts/smoke.sh
+          bash -n scripts/deploy-guard-devnet.sh
 
   web:
     name: Build de la web

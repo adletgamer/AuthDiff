@@ -13,3 +13,4 @@ test-ledger/
 .surfpool/
 *.tsbuildinfo
 apps/web/lib/generated/
+apps/worker/guard-members.json
