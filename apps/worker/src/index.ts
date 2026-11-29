@@ -1,6 +1,6 @@
 // Worker de verificación: proceso Node persistente en un contenedor Linux.
 // No corre en Vercel: necesita lanzar Surfpool y controlar procesos, memoria
-// y duración. Esqueleto; la implementación es del Sprint 1 y 2.
+// y duración. Contrato de etapas; la implementación vive en simulate.mjs, run.sh y poll.mjs.
 import type { JobStatus, VerificationReport } from "@authdiff/domain";
 
 export type Stage = "queued" | "reading_state" | "simulating" | "evaluating" | "done";
