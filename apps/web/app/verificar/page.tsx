@@ -1,20 +1,24 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
+import type { VerificationReport } from "@authdiff/domain";
 import { Cabecera } from "../components";
 import { ReportView } from "../report-view";
-import { runVerification, VerificationInputError, type SupportedCluster } from "@/lib/verify";
+import { reevaluate, runVerification, VerificationInputError, type SupportedCluster, type VerificationResult } from "@/lib/verify";
+import { sandboxSimulationEnabled, simulateInSandbox, SimulationError } from "@/lib/simulate-sandbox";
 
 export const metadata: Metadata = { title: "Verificar una propuesta · AuthDiff" };
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+// La simulación en el fork corre en un sandbox y puede tardar hasta un par de minutos.
+export const maxDuration = 300;
 
-type Search = { cluster?: string; multisig?: string; tx?: string };
+type Search = { cluster?: string; multisig?: string; tx?: string; sim?: string };
 
 async function result(search: Search) {
   if (!search.multisig || !search.tx) return null;
   const cluster: SupportedCluster = search.cluster === "mainnet-beta" ? "mainnet-beta" : "devnet";
   try {
-    const { report } = await runVerification({ cluster, multisig: search.multisig.trim(), transactionIndex: search.tx.trim() });
-    return { kind: "ok", report } as const;
+    const verification = await runVerification({ cluster, multisig: search.multisig.trim(), transactionIndex: search.tx.trim() });
+    return { kind: "ok", verification } as const;
   } catch (e) {
     if (e instanceof VerificationInputError) return { kind: "error", error: e.message } as const;
     console.error("verificar", e);
@@ -22,9 +26,33 @@ async function result(search: Search) {
   }
 }
 
+/** Corre el fork y devuelve el informe re-evaluado con la evidencia simulada. */
+async function SimulatedReport({ verification, discardHref }: { verification: VerificationResult; discardHref: string }) {
+  const { subject } = verification.report;
+  let report: VerificationReport;
+  try {
+    const simulation = await simulateInSandbox({
+      cluster: subject.cluster as SupportedCluster,
+      multisig: subject.multisig,
+      transactionIndex: subject.transactionIndex,
+    });
+    report = reevaluate(verification.input, simulation);
+  } catch (e) {
+    console.error("simulación", e);
+    const message = e instanceof SimulationError ? e.message : "El sandbox no respondió.";
+    return <ReportView report={verification.report} discardHref={discardHref} simulation={{ state: "failed", message }} />;
+  }
+  return <ReportView report={report} discardHref={discardHref} simulation={{ state: "done" }} />;
+}
+
 export default async function Verificar({ searchParams }: { searchParams: Promise<Search> }) {
   const search = await searchParams;
   const res = await result(search);
+  const simEnabled = sandboxSimulationEnabled();
+  const wantsSim = search.sim === "1" && simEnabled;
+  const base = res?.kind === "ok"
+    ? `/verificar?${new URLSearchParams({ cluster: res.verification.report.subject.cluster, multisig: res.verification.report.subject.multisig, tx: res.verification.report.subject.transactionIndex })}`
+    : "/verificar";
 
   return (
     <>
@@ -61,7 +89,18 @@ export default async function Verificar({ searchParams }: { searchParams: Promis
             <p><b>No se pudo verificar.</b> {res.error}</p>
           </div>
         )}
-        {res?.kind === "ok" && <ReportView report={res.report} discardHref="/verificar" />}
+        {res?.kind === "ok" && !wantsSim && (
+          <ReportView
+            report={res.verification.report}
+            discardHref="/verificar"
+            simulation={simEnabled ? { state: "available", href: `${base}&sim=1` } : undefined}
+          />
+        )}
+        {res?.kind === "ok" && wantsSim && (
+          <Suspense fallback={<ReportView report={res.verification.report} discardHref="/verificar" simulation={{ state: "running" }} />}>
+            <SimulatedReport verification={res.verification} discardHref="/verificar" />
+          </Suspense>
+        )}
       </main>
     </>
   );

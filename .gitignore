@@ -12,3 +12,4 @@ target/
 test-ledger/
 .surfpool/
 *.tsbuildinfo
+apps/web/lib/generated/
