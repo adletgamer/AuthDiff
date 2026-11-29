@@ -3,6 +3,7 @@ import { Cabecera, Estado, VERDICT_LABEL, VerdictGlyph } from "../components";
 import { findReport, scenarioFor } from "../reports";
 
 const REPORT_ID = "rep_demo_agent";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://authdiff.vercel.app";
 
 export default function Agentes() {
   const report = findReport(REPORT_ID)!;
@@ -60,9 +61,17 @@ export default function Agentes() {
               La herramienta MCP <span className="mono">get_report</span> devuelve este resumen, generado a partir del mismo informe que ves a la izquierda.
             </p>
             <pre className="codigo">{JSON.stringify(tool, null, 2)}</pre>
-            <p className="nota">
-              El cobro por consulta con x402 se añade después del núcleo, en el Sprint 3.
+            <h3 style={{ fontSize: 18, marginTop: 8 }}>Conecta tu agente</h3>
+            <p style={{ fontSize: 15 }}>
+              El servidor MCP usa Streamable HTTP. Añádelo a tu cliente (Claude, Cursor u otro compatible) con esta URL:
             </p>
+            <pre className="codigo">{JSON.stringify({ mcpServers: { authdiff: { url: `${SITE}/api/mcp` } } }, null, 2)}</pre>
+            <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6, fontSize: 15 }}>
+              <li><span className="mono">verify_proposal</span>: verifica una propuesta real de devnet o mainnet; con <span className="mono">simulate: true</span> además la ejecuta en un fork.</li>
+              <li><span className="mono">get_report</span>: recupera un informe guardado por su id.</li>
+              <li><span className="mono">get_policy</span>: muestra las reglas con las que se evalúa.</li>
+            </ul>
+            <p className="nota">El veredicto lo decide el motor de reglas, no un modelo: el mismo informe para la web y para los agentes.</p>
           </section>
         </div>
       </main>
