@@ -1,6 +1,5 @@
-// Servicio de verificación compartido por la página, la API y el MCP.
-// Hoy: captura real del estado + motor de reglas. La simulación en Surfpool
-// se añade como evidencia en el workflow del Sprint 2.
+// Servicio de verificación compartido por la página, la API y el MCP: captura
+// real del estado + motor de reglas. La simulación en fork se suma con reevaluate().
 import { Connection } from "@solana/web3.js";
 import { randomUUID } from "node:crypto";
 import type { Cluster, PolicyVersion, SimulationResult, VerificationReport } from "@authdiff/domain";
