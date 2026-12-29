@@ -4,8 +4,12 @@ name: Humo de producción
 # contra producción después de cada despliegue exitoso, y bajo demanda.
 # Vercel reporta los despliegues como commit status "Vercel" (no como
 # deployments de GitHub); un status de éxito sobre main es producción.
+# Además corre una vez al día: el snapshot del sandbox base de la simulación
+# vence a los 7 días sin uso, y cada corrida lo renueva.
 on:
   status:
+  schedule:
+    - cron: "23 11 * * *"
   workflow_dispatch:
     inputs:
       url:
@@ -19,6 +23,7 @@ jobs:
   smoke:
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
       (github.event.context == 'Vercel' &&
        github.event.state == 'success' &&
        contains(github.event.branches.*.name, 'main'))

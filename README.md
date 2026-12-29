@@ -32,7 +32,7 @@ Para agentes, el mismo informe está en `https://authdiff.vercel.app/api/mcp` (v
 ## Evidencia
 
 - **CI** en cada PR: typecheck de 6 paquetes, 18 tests, `next build` y `cargo check` del guard.
-- **Humo de producción** tras cada despliegue: `scripts/smoke.sh` recorre 16 flujos reales contra devnet.
+- **Humo de producción** tras cada despliegue y una vez al día: `scripts/smoke.sh` recorre 16 flujos reales contra devnet.
 - **Simulaciones reales** sobre devnet, guardadas en `apps/worker/fixtures/` y validadas contra el contrato en los tests.
 - **Guard probado en Surfpool**, 6 casos:
   - cumplen y se aceptan: `SetTimeLock(86400)`;
@@ -52,6 +52,8 @@ pnpm dev         # http://localhost:3000
 
 Requiere Node 22 o superior y pnpm 10. La simulación necesita Surfpool (`apps/worker/run.sh`) o la variable `AUTHDIFF_SANDBOX_SIM=1` con acceso a Vercel Sandbox. Las variables están en [.env.example](.env.example).
 
+Esa variante necesita un sandbox base persistente llamado `authdiff-spikes` (o el de `AUTHDIFF_SIM_SANDBOX`) en el mismo proyecto de Vercel, con Surfpool 1.8.0 en `~/.local/bin` y, en `/vercel/worker`, `@solana/web3.js` 1.98.4 y `@sqds/multisig` 2.1.4 instalados. Si su snapshot vence, la simulación deja de responder.
+
 ## Límites conocidos
 
 - Cubre la configuración de Squads v4 y sus límites de gasto. No interpreta transacciones de bóveda hacia programas externos.
@@ -62,7 +64,7 @@ Requiere Node 22 o superior y pnpm 10. La simulación necesita Surfpool (`apps/w
 
 ## Trabajo previo al evento y durante el evento
 
-El corte es el commit `fdcf9b9` (27 de noviembre, inicio del evento). Antes: investigación, diseño, estructura del monorepo, tipos, contratos y el motor de reglas sobre escenarios de demostración. Durante el evento: lectura real de Squads, el programa `authdiff-guard`, la simulación en fork, la simulación bajo demanda, el rechazo firmado, el MCP, Supabase y el CI. El historial de PRs (#1 a #6) muestra el orden.
+El corte es el commit `fdcf9b9` (27 de noviembre, inicio del evento). Antes: investigación, diseño, estructura del monorepo, tipos, contratos y el motor de reglas sobre escenarios de demostración. Durante el evento: lectura real de Squads, el programa `authdiff-guard`, la simulación en fork, la simulación bajo demanda, el rechazo firmado, el MCP, Supabase y el CI. El historial de PRs muestra el orden.
 
 ## Documentos
 
