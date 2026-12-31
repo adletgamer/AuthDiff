@@ -5,6 +5,7 @@ import {
   type Coverage,
   type Evidence,
   type Finding,
+  type MemberPermissions,
   type MultisigSnapshot,
   type PolicyVersion,
   type ReportSubject,
@@ -270,7 +271,51 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
       findings.push({ ...base, status: "pass", message: "El límite respeta destinos y monto de tu política." });
     }
   }
+  findings.push(...spendingTotalFindings(input, after));
   return findings;
+}
+
+/**
+ * El máximo por token no puede esquivarse repartiendo el monto en varios límites:
+ * cada límite se puede usar sin esperar a los demás, así que lo expuesto es la suma.
+ */
+function spendingTotalFindings(input: EvaluationInput, after: MultisigSnapshot): Finding[] {
+  const rules = input.policy.rules.spendingLimits;
+  const total = (list: SpendingLimitSnapshot[]) => list.reduce((sum, l) => sum + BigInt(l.amount), 0n);
+  const findings: Finding[] = [];
+
+  for (const mint of new Set(after.spendingLimits.map((l) => l.mint))) {
+    const max = rules.maxAmountByMint[mint];
+    const limits = after.spendingLimits.filter((l) => l.mint === mint);
+    // Con un solo límite ya lo compara su propio hallazgo.
+    if (max === undefined || limits.length < 2 || total(limits) <= BigInt(max)) continue;
+
+    const token = input.tokens[mint];
+    const amount = (raw: bigint | string) =>
+      token ? formatAmount(String(raw), token.decimals, token.symbol) : `${raw} unidades de ${shortAddress(mint)}`;
+    const earlier = input.before.spendingLimits.filter((l) => l.mint === mint);
+    const after_ = `${amount(total(limits))} en ${limits.length} límites`;
+    findings.push({
+      ruleId: "spending_limits",
+      subject: mint,
+      status: "violation",
+      capability: "Total que se puede gastar sin propuesta, por token",
+      before: earlier.length === 0 ? "Nada" : amount(total(earlier)),
+      after: after_,
+      message: `Sumados, los ${limits.length} límites de este token permiten mover ${amount(total(limits))} sin propuesta; tu política fija un máximo de ${amount(max)}.`,
+      evidence: [diff(`Suma de límites de ${token?.symbol ?? shortAddress(mint)}: ${after_}`)],
+    });
+  }
+  return findings;
+}
+
+function describePermissions(permissions: MemberPermissions): string {
+  const names = [
+    permissions.initiate && "proponer",
+    permissions.vote && "votar",
+    permissions.execute && "ejecutar",
+  ].filter(Boolean);
+  return names.length === 0 ? "ninguno" : names.join(", ");
 }
 
 function membershipFinding(input: EvaluationInput, after: MultisigSnapshot): Finding | null {
@@ -278,20 +323,33 @@ function membershipFinding(input: EvaluationInput, after: MultisigSnapshot): Fin
   const afterSet = new Set(after.members.map((m) => m.address));
   const added = after.members.filter((m) => !beforeSet.has(m.address));
   const removed = input.before.members.filter((m) => !afterSet.has(m.address));
-  if (added.length === 0 && removed.length === 0) return null;
+  const previous = new Map(input.before.members.map((m) => [m.address, describePermissions(m.permissions)]));
+  const changed = after.members.filter((m) => {
+    const was = previous.get(m.address);
+    return was !== undefined && was !== describePermissions(m.permissions);
+  });
+  if (added.length === 0 && removed.length === 0 && changed.length === 0) return null;
+  const changes = changed.map(
+    (m) => `${shortAddress(m.address)}: ${previous.get(m.address)} → ${describePermissions(m.permissions)}`,
+  );
   const parts: string[] = [];
   if (added.length) parts.push(`entran ${added.map((m) => shortAddress(m.address)).join(", ")}`);
   if (removed.length) parts.push(`salen ${removed.map((m) => shortAddress(m.address)).join(", ")}`);
+  if (changes.length) parts.push(`cambian permisos de ${changes.join("; ")}`);
   return {
     ruleId: "member_changes",
     status: "review",
-    capability: "Quién vota en el multisig",
+    capability: changed.length > 0 ? "Quién puede proponer, votar y ejecutar" : "Quién vota en el multisig",
     before: `${input.before.members.length} miembros`,
     after: `${after.members.length} miembros: ${parts.join("; ")}`,
-    message: "Cambian los votantes y tu política aún no tiene una regla sobre quién puede entrar.",
+    message:
+      added.length === 0 && removed.length === 0
+        ? "Cambian los permisos de un miembro y tu política aún no tiene una regla sobre eso."
+        : "Cambian los votantes y tu política aún no tiene una regla sobre quién puede entrar.",
     evidence: [
       ...added.map((m) => decoded(`AddMember ${shortAddress(m.address)}`)),
       ...removed.map((m) => decoded(`RemoveMember ${shortAddress(m.address)}`)),
+      ...changes.map((c) => diff(`Permisos de ${c}`)),
     ],
   };
 }
