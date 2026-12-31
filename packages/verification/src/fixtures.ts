@@ -30,7 +30,7 @@ export const COUNCIL: MultisigSnapshot = {
 
 export const POLICY: PolicyVersion = {
   policyId: "pol_council",
-  version: 3,
+  version: 4,
   name: "Política del Security Council",
   rules: {
     minThreshold: 3,
@@ -46,6 +46,15 @@ export const POLICY: PolicyVersion = {
       ],
       maxAmountByMint: { [DEVNET_USDC]: "10000000000" },
       maxAmount30dByMint: { [DEVNET_USDC]: "50000000000" },
+    },
+    vaultTransactions: {
+      allowedDestinations: [
+        "Pay1rA8nXc3vB7mLd2Ks9RfYe4Uj6Ao1Ti5Pe3nQxWz",
+        "Pay2sB9oYd4wC8nMe3Lt1SgZf5Vk7Bp2Uj6Qf4oRyXa",
+        "Pay3tC1pZe5xD9oNf4Mu2ThAg6Wl8Cq3Vk7Rg5pSzYb",
+      ],
+      // 100.000 USDC y 100 SOL por propuesta.
+      maxAmountByMint: { [DEVNET_USDC]: "100000000000", "11111111111111111111111111111111": "100000000000" },
     },
   },
 };

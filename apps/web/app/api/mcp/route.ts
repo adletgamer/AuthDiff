@@ -41,11 +41,11 @@ function server(orgId: string) {
         {
           title: "Verificar una propuesta de Squads",
           description:
-            "Lee de la red un multisig de Squads v4 y su transacción de configuración, calcula qué podrá hacer cada autoridad después del cambio y lo compara con la política. Devuelve PASS, POLICY_VIOLATION, REVIEW_REQUIRED o INCONCLUSIVE con las reglas incumplidas. Con simulate=true además ejecuta la propuesta en un fork de la red con firmantes de prueba (tarda hasta un minuto).",
+            "Lee de la red una propuesta de un multisig de Squads v4, de configuración o de bóveda (pagos, delegados, autoridades, actualizaciones de programas), y la compara con la política. Devuelve PASS, POLICY_VIOLATION, REVIEW_REQUIRED o INCONCLUSIVE con las reglas incumplidas. Con simulate=true además ejecuta los cambios de configuración en un fork de la red con firmantes de prueba (tarda hasta un minuto).",
           inputSchema: z.object({
             cluster: z.enum(["devnet", "mainnet-beta"]).describe("Red de Solana"),
             multisig_address: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/).describe("Dirección base58 del multisig"),
-            transaction_index: z.string().regex(/^\d{1,19}$/).describe("Índice de la transacción de configuración"),
+            transaction_index: z.string().regex(/^\d{1,19}$/).describe("Índice de la transacción en el multisig"),
             simulate: z.boolean().optional().describe("Ejecutar también la propuesta en un fork de Surfpool"),
           }),
         },
@@ -61,7 +61,7 @@ function server(orgId: string) {
           let report = verification.report;
           let simulation: "not_requested" | "completed" | "unavailable" | "failed" = "not_requested";
           if (simulate) {
-            if (!sandboxSimulationEnabled()) {
+            if (!sandboxSimulationEnabled() || verification.capture.vault) {
               simulation = "unavailable";
             } else {
               try {
@@ -120,7 +120,7 @@ function server(orgId: string) {
         "get_policy",
         {
           title: "Ver la política que se aplica",
-          description: "Devuelve las reglas de la política con la que se evalúan las propuestas: umbral mínimo, rango de demora y límites de gasto.",
+          description: "Devuelve las reglas de la política con la que se evalúan las propuestas: umbral mínimo, rango de demora, límites de gasto y pagos desde la bóveda.",
           inputSchema: z.object({}),
         },
         async () => {

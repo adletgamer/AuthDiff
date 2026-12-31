@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
       evaluationInput,
       transactionIndex: input.transactionIndex,
     });
-    const simulating = verificationId !== null && simulationEnabled();
+    const simulating = verificationId !== null && simulationEnabled() && !capture.vault;
     return NextResponse.json(
       {
         verificationId: verificationId ?? report.id,

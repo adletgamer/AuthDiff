@@ -89,6 +89,16 @@ export interface PolicyRules {
   /** Llaves que pueden ser config_authority. Vacío = el multisig debe ser autónomo. */
   allowedConfigAuthorities: Address[];
   spendingLimits: SpendingLimitRules;
+  /** Sin esta sección, todo pago pide revisión de una persona. */
+  vaultTransactions?: VaultRules;
+}
+
+/** Reglas para lo que una transacción de bóveda hace con los fondos y las autoridades. */
+export interface VaultRules {
+  /** Wallets (no cuentas de token) a las que se puede pagar. */
+  allowedDestinations: Address[];
+  /** Máximo que puede salir en una sola propuesta, por mint, en unidades mínimas. */
+  maxAmountByMint: Record<Address, string>;
 }
 
 export interface PolicyVersion {
@@ -96,6 +106,37 @@ export interface PolicyVersion {
   version: number;
   name: string;
   rules: PolicyRules;
+}
+
+/** Lo que hace cada instrucción de una transacción de bóveda, ya decodificada. */
+export type VaultInstruction =
+  | { kind: "SolTransfer"; from: Address; to: Address; lamports: string }
+  | {
+      kind: "TokenTransfer";
+      source: Address;
+      destination: Address;
+      /** Dueño de la cuenta de destino; null si no se pudo leer. */
+      destinationOwner: Address | null;
+      mint: Address | null;
+      amount: string;
+    }
+  | { kind: "TokenApprove"; source: Address; delegate: Address; mint: Address | null; amount: string }
+  /** Cambia quién controla algo: una cuenta, una mint o un programa. */
+  | { kind: "AuthorityChange"; target: Address; role: string; newAuthority: Address | null }
+  | { kind: "ProgramUpgrade"; program: Address; buffer: Address }
+  /** Cierra una cuenta y envía su saldo de SOL (también el SOL envuelto) al destino. */
+  | { kind: "CloseAccount"; account: Address; destination: Address }
+  /** Acción que siempre debe mirar una persona (crear oferta, quemar, congelar, nonces...). */
+  | { kind: "Sensitive"; description: string }
+  /** No mueve fondos ni cambia autoridades. */
+  | { kind: "Benign"; description: string }
+  | { kind: "Unsupported"; description: string };
+
+export interface VaultPayload {
+  vaultIndex: number;
+  /** Dirección de la bóveda que firma. */
+  vault: Address;
+  instructions: VaultInstruction[];
 }
 
 export type EvidenceKind =

@@ -66,6 +66,8 @@ export async function saveVerification(params: {
 }): Promise<string | null> {
   const db = admin();
   if (!db) return null;
+  // El worker solo sabe simular cambios de configuración.
+  const simulate = simulationEnabled() && !params.evaluationInput.vault;
   const { data: v, error } = await db
     .from("verifications")
     .insert({
@@ -78,8 +80,8 @@ export async function saveVerification(params: {
       policy_version_id: DEMO_POLICY_VERSION_ID,
       checks: params.checks,
       evaluation_input: params.evaluationInput,
-      status: simulationEnabled() ? "running" : "completed",
-      stage: simulationEnabled() ? "simulating" : "done",
+      status: simulate ? "running" : "completed",
+      stage: simulate ? "simulating" : "done",
     })
     .select("id")
     .single();
@@ -92,7 +94,7 @@ export async function saveVerification(params: {
     report: params.report,
   });
   if (rErr) throw new Error(`No se pudo guardar el informe: ${rErr.message}`);
-  if (simulationEnabled()) {
+  if (simulate) {
     const { error: jErr } = await db.from("simulation_jobs").insert({
       verification_id: v.id,
       organization_id: params.orgId,
