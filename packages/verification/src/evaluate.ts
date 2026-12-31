@@ -11,6 +11,7 @@ import {
   type ReportSubject,
   type SimulationResult,
   type SpendingLimitSnapshot,
+  type SpendingPeriod,
   type StateCapture,
   type Verdict,
   type VerificationReport,
@@ -70,13 +71,16 @@ export function applyConfigActions(before: MultisigSnapshot, actions: ConfigActi
       case "SetTimeLock":
         after.timeLockSeconds = action.newTimeLockSeconds;
         break;
-      case "AddSpendingLimit":
-        // Mismo PDA = misma cuenta: reemplaza (ocurre al releer una propuesta ya ejecutada).
+      case "AddSpendingLimit": {
+        // Mismo PDA = misma cuenta: reemplaza (ocurre al releer una propuesta ya ejecutada)
+        // y conserva el saldo, que la instrucción no conoce.
+        const remainingAmount = after.spendingLimits.find((s) => s.address === action.spendingLimit.address)?.remainingAmount;
         after.spendingLimits = [
           ...after.spendingLimits.filter((s) => s.address !== action.spendingLimit.address),
-          action.spendingLimit,
+          remainingAmount === undefined ? action.spendingLimit : { ...action.spendingLimit, remainingAmount },
         ];
         break;
+      }
       case "RemoveSpendingLimit":
         after.spendingLimits = after.spendingLimits.filter((s) => s.address !== action.address);
         break;
@@ -108,11 +112,27 @@ function diff(description: string): Evidence {
   return { kind: "state_diff", description, simulated: false };
 }
 
+// Cuántas veces se puede gastar el monto completo en 30 días. Es una aproximación:
+// según cuándo se reinicie el periodo puede caber un retiro más.
+const DRAWS_IN_30_DAYS: Record<SpendingPeriod, bigint> = { one_time: 1n, day: 30n, week: 5n, month: 1n };
+
+/** Lo que un límite permite mover ahora. El de un solo uso no se recarga: solo queda su saldo. */
+function availableNow(limit: SpendingLimitSnapshot): bigint {
+  return BigInt(limit.period === "one_time" ? (limit.remainingAmount ?? limit.amount) : limit.amount);
+}
+
+function availableIn30Days(limit: SpendingLimitSnapshot): bigint {
+  return availableNow(limit) * DRAWS_IN_30_DAYS[limit.period];
+}
+
 function describeLimit(limit: SpendingLimitSnapshot, tokens: Record<Address, TokenInfo>): string {
   const token = tokens[limit.mint];
-  const amount = token
-    ? formatAmount(limit.amount, token.decimals, token.symbol)
-    : `${limit.amount} unidades de ${shortAddress(limit.mint)}`;
+  const format = (raw: string) =>
+    token ? formatAmount(raw, token.decimals, token.symbol) : `${raw} unidades de ${shortAddress(limit.mint)}`;
+  const partlySpent = availableNow(limit) !== BigInt(limit.amount);
+  const amount = partlySpent
+    ? `${format(String(availableNow(limit)))} (saldo de ${format(limit.amount)})`
+    : format(limit.amount);
   const dest =
     limit.destinations.length === 0
       ? "a cualquier destino"
@@ -257,7 +277,7 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
       problems.push(`incluye ${unapproved.length} ${unapproved.length === 1 ? "destino no aprobado" : "destinos no aprobados"}`);
     }
     const max = rules.maxAmountByMint[limit.mint];
-    if (max !== undefined && BigInt(limit.amount) > BigInt(max)) {
+    if (max !== undefined && availableNow(limit) > BigInt(max)) {
       const token = input.tokens[limit.mint];
       const maxStr = token ? formatAmount(max, token.decimals, token.symbol) : max;
       problems.push(`supera el máximo de ${maxStr} por periodo`);
@@ -272,7 +292,7 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
         message: "Tu política no fija un monto máximo para este token. Define una regla antes de aprobar.",
       });
     } else {
-      findings.push({ ...base, status: "pass", message: "El límite respeta destinos y monto de tu política." });
+      findings.push({ ...base, status: "pass", message: "El límite respeta destinos y monto por periodo de tu política." });
     }
   }
   findings.push(...spendingTotalFindings(input, after));
@@ -280,34 +300,50 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
 }
 
 /**
- * El máximo por token no puede esquivarse repartiendo el monto en varios límites:
- * cada límite se puede usar sin esperar a los demás, así que lo expuesto es la suma.
+ * Los máximos por token no pueden esquivarse repartiendo el monto en varios límites
+ * (se suman, porque cada uno se usa sin esperar a los demás) ni recargándolo seguido
+ * (tope a 30 días).
  */
 function spendingTotalFindings(input: EvaluationInput, after: MultisigSnapshot): Finding[] {
   const rules = input.policy.rules.spendingLimits;
-  const total = (list: SpendingLimitSnapshot[]) => list.reduce((sum, l) => sum + BigInt(l.amount), 0n);
+  const sum = (list: SpendingLimitSnapshot[], of: (l: SpendingLimitSnapshot) => bigint) =>
+    list.reduce((total, l) => total + of(l), 0n);
   const findings: Finding[] = [];
 
   for (const mint of new Set(after.spendingLimits.map((l) => l.mint))) {
     const max = rules.maxAmountByMint[mint];
+    const max30d = rules.maxAmount30dByMint?.[mint];
     const limits = after.spendingLimits.filter((l) => l.mint === mint);
-    // Con un solo límite ya lo compara su propio hallazgo.
-    if (max === undefined || limits.length < 2 || total(limits) <= BigInt(max)) continue;
+    const now = sum(limits, availableNow);
+    const in30d = sum(limits, availableIn30Days);
 
     const token = input.tokens[mint];
     const amount = (raw: bigint | string) =>
       token ? formatAmount(String(raw), token.decimals, token.symbol) : `${raw} unidades de ${shortAddress(mint)}`;
+
+    const problems: string[] = [];
+    // Con un solo límite, el monto inmediato ya lo compara su propio hallazgo.
+    if (max !== undefined && limits.length > 1 && now > BigInt(max)) {
+      problems.push(`mover ${amount(now)} sin propuesta; tu política fija un máximo de ${amount(max)}`);
+    }
+    if (max30d !== undefined && in30d > BigInt(max30d)) {
+      problems.push(`mover ${amount(in30d)} en 30 días; tu política fija un máximo de ${amount(max30d)}`);
+    }
+    if (problems.length === 0) continue;
+
     const earlier = input.before.spendingLimits.filter((l) => l.mint === mint);
-    const after_ = `${amount(total(limits))} en ${limits.length} límites`;
+    const exposure = (list: SpendingLimitSnapshot[]) =>
+      `${amount(sum(list, availableNow))} ahora, ${amount(sum(list, availableIn30Days))} en 30 días`;
+    const subject = limits.length === 1 ? "Este límite permite" : `Sumados, los ${limits.length} límites de este token permiten`;
     findings.push({
       ruleId: "spending_limits",
       subject: mint,
       status: "violation",
       capability: "Total que se puede gastar sin propuesta, por token",
-      before: earlier.length === 0 ? "Nada" : amount(total(earlier)),
-      after: after_,
-      message: `Sumados, los ${limits.length} límites de este token permiten mover ${amount(total(limits))} sin propuesta; tu política fija un máximo de ${amount(max)}.`,
-      evidence: [diff(`Suma de límites de ${token?.symbol ?? shortAddress(mint)}: ${after_}`)],
+      before: earlier.length === 0 ? "Nada" : exposure(earlier),
+      after: exposure(limits),
+      message: `${subject} ${problems.join(". También ")}.`,
+      evidence: [diff(`Límites de ${token?.symbol ?? shortAddress(mint)} (${limits.length}): ${exposure(limits)}`)],
     });
   }
   return findings;

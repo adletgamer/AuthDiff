@@ -47,6 +47,7 @@ export function mapSpendingLimit(address: Address, acc: sq.accounts.SpendingLimi
     vaultIndex: acc.vaultIndex,
     mint: acc.mint.toBase58(),
     amount: bignumToString(acc.amount),
+    remainingAmount: bignumToString(acc.remainingAmount),
     period: PERIOD[acc.period] ?? "one_time",
     members: acc.members.map((m) => m.toBase58()),
     destinations: acc.destinations.map((d) => d.toBase58()),

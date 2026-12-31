@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { applyConfigActions, evaluate, toToolResult, aggregateVerdict } from "./evaluate.ts";
 import { agentSpendingLimit, councilMigration, POLICY, timeLockAdjustment } from "./fixtures.ts";
 import { formatAmount, formatDelay } from "./format.ts";
+import type { SpendingPeriod } from "@authdiff/domain";
 
 test("la migración del council incumple umbral y demora", () => {
   const report = evaluate(councilMigration);
@@ -171,4 +172,61 @@ test("si no se leyeron los límites existentes no hay PASS ni se afirma que no q
   assert.equal(report.verdict, "INCONCLUSIVE");
   assert.ok(!report.findings.some((f) => f.message.includes("No queda ningún límite")));
   assert.ok(!report.coverage.checked.includes("spending_limits"));
+});
+
+// --- Tope a 30 días y saldo de los límites de un solo uso ---------------------
+
+const withPeriod = (period: SpendingPeriod, n = 1, amount = baseLimit.amount) =>
+  limits(n, amount).map((l) => ({ ...l, period }));
+const thousand = "1000000000";
+
+test("un límite diario en el máximo incumple el tope a 30 días", () => {
+  const report = evaluate(adding(withPeriod("day")));
+  assert.equal(report.verdict, "POLICY_VIOLATION");
+  assert.equal(report.summary, "Incumple 1 regla de tu política.");
+  const found = report.findings.filter((f) => f.status === "violation");
+  assert.equal(found.length, 1);
+  assert.match(found[0]!.message, /^Este límite permite mover 300\.000 USDC en 30 días.*50\.000 USDC\.$/);
+});
+
+test("el tope a 30 días se aplica a la suma, aunque cada límite y la suma inmediata cumplan", () => {
+  assert.equal(evaluate(adding(withPeriod("day", 1, thousand))).verdict, "PASS");
+  const report = evaluate(adding(withPeriod("day", 2, thousand)));
+  assert.equal(report.verdict, "POLICY_VIOLATION");
+  assert.match(report.findings.find((f) => f.status === "violation")!.message, /60\.000 USDC en 30 días/);
+});
+
+test("un límite semanal cuenta cinco veces en 30 días", () => {
+  const [mint] = Object.keys(POLICY.rules.spendingLimits.maxAmountByMint);
+  const capped = (cap: string) => {
+    const spendingLimits = { ...POLICY.rules.spendingLimits, maxAmount30dByMint: { [mint!]: cap } };
+    return evaluate({ ...adding(withPeriod("week")), policy: { ...POLICY, rules: { ...POLICY.rules, spendingLimits } } });
+  };
+  assert.equal(capped("50000000000").verdict, "PASS");
+  assert.equal(capped("49999999999").verdict, "POLICY_VIOLATION");
+});
+
+test("un límite de un solo uso ya gastado no cuenta", () => {
+  const [old] = withPeriod("one_time");
+  const [next] = limits(2).slice(1);
+  const check = (remainingAmount: string) =>
+    evaluate({
+      ...adding([next!]),
+      before: { ...timeLockAdjustment.before, spendingLimits: [{ ...old!, remainingAmount }] },
+    });
+  assert.equal(check(old!.amount).verdict, "POLICY_VIOLATION");
+  assert.equal(check("0").verdict, "PASS");
+});
+
+test("releer una propuesta ejecutada conserva el saldo del límite", () => {
+  const [limit] = withPeriod("one_time");
+  const before = { ...timeLockAdjustment.before, spendingLimits: [{ ...limit!, remainingAmount: "0" }] };
+  const { after } = applyConfigActions(before, adding([limit!]).actions);
+  assert.equal(after.spendingLimits[0]!.remainingAmount, "0");
+});
+
+test("una política sin tope a 30 días se comporta como antes", () => {
+  const { maxAmount30dByMint: _, ...spendingLimits } = POLICY.rules.spendingLimits;
+  const policy = { ...POLICY, rules: { ...POLICY.rules, spendingLimits } };
+  assert.equal(evaluate({ ...adding(withPeriod("day")), policy }).verdict, "PASS");
 });

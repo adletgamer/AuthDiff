@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import * as sq from "@sqds/multisig";
 import { PublicKey, type AccountInfo } from "@solana/web3.js";
 import { evaluate, POLICY, TOKENS } from "@authdiff/verification";
-import { mapConfigActions, mapMultisig, permissionsFromMask, sha256, SQUADS_V4_PROGRAM_ID } from "./index.ts";
+import { mapConfigActions, mapMultisig, mapSpendingLimit, permissionsFromMask, sha256, SQUADS_V4_PROGRAM_ID } from "./index.ts";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/surfpool-capture.json", import.meta.url), "utf8"));
 const info = (b64: string): AccountInfo<Buffer> => ({
@@ -61,4 +61,20 @@ test("de los bytes reales al veredicto: incumple la política", () => {
 test("máscara de permisos de Squads", () => {
   assert.deepEqual(permissionsFromMask(7), { initiate: true, vote: true, execute: true });
   assert.deepEqual(permissionsFromMask(2), { initiate: false, vote: true, execute: false });
+});
+
+test("el límite de gasto conserva el saldo sin gastar", () => {
+  const key = new PublicKey(fx.multisig);
+  const limit = mapSpendingLimit(fx.multisig, {
+    vaultIndex: 0,
+    mint: key,
+    amount: 500,
+    remainingAmount: 120,
+    period: sq.types.Period.OneTime,
+    members: [key],
+    destinations: [],
+  } as unknown as sq.accounts.SpendingLimit);
+  assert.equal(limit.amount, "500");
+  assert.equal(limit.remainingAmount, "120");
+  assert.equal(limit.period, "one_time");
 });
