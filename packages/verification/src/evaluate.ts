@@ -34,6 +34,8 @@ export interface EvaluationInput {
   scenario: "demo" | "live";
   /** Resultado del worker de simulación, si ya corrió. */
   simulation?: SimulationResult;
+  /** true si no se pudieron leer los límites de gasto que ya existen: no se puede concluir sobre ellos. */
+  spendingLimitsUnknown?: boolean;
   /** Límites de cobertura detectados al leer el estado (por ejemplo, límites de gasto no leídos). */
   extraLimitations?: string[];
 }
@@ -217,6 +219,8 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
   const findings: Finding[] = [];
 
   if (after.spendingLimits.length === 0) {
+    // Sin haber leído los límites existentes no se puede afirmar que no quede ninguno.
+    if (input.spendingLimitsUnknown) return [];
     return [
       {
         ruleId: "spending_limits",
@@ -393,6 +397,18 @@ export function evaluate(input: EvaluationInput): VerificationReport {
   const members = membershipFinding(input, after);
   if (members) findings.push(members);
 
+  if (input.spendingLimitsUnknown) {
+    findings.push({
+      ruleId: "spending_limits",
+      status: "inconclusive",
+      capability: "Gastar sin propuesta (límites de gasto)",
+      before: "Desconocido",
+      after: "Desconocido",
+      message: "No pudimos leer los límites de gasto que ya existen. Repite la verificación con otro RPC.",
+      evidence: [],
+    });
+  }
+
   for (const description of unsupported) {
     findings.push({
       ruleId: "unsupported_instruction",
@@ -466,7 +482,10 @@ export function evaluate(input: EvaluationInput): VerificationReport {
   const hasSimulation = findings.some((f) => f.evidence.some((e) => e.simulated));
 
   const coverage: Coverage = {
-    checked: [...new Set(findings.filter((f) => f.status !== "inconclusive").map((f) => f.ruleId))],
+    // Una regla con alguna parte no concluyente no se declara comprobada.
+    checked: [...new Set(findings.map((f) => f.ruleId))].filter(
+      (id) => !findings.some((f) => f.ruleId === id && f.status === "inconclusive"),
+    ),
     unsupported,
     limitations: [
       hasSimulation

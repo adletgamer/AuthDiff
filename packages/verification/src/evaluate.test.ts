@@ -165,3 +165,10 @@ test("volver a agregar un miembro con los mismos permisos no es un cambio", () =
   });
   assert.equal(report.verdict, "PASS");
 });
+
+test("si no se leyeron los límites existentes no hay PASS ni se afirma que no quedan", () => {
+  const report = evaluate({ ...timeLockAdjustment, spendingLimitsUnknown: true });
+  assert.equal(report.verdict, "INCONCLUSIVE");
+  assert.ok(!report.findings.some((f) => f.message.includes("No queda ningún límite")));
+  assert.ok(!report.coverage.checked.includes("spending_limits"));
+});
