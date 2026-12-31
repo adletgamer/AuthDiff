@@ -97,6 +97,7 @@ export async function runVerification(params: {
     tokens,
     stateCapture: capture.capture,
     scenario: "live",
+    spendingLimitsUnknown: !capture.spendingLimitsRead,
     extraLimitations,
   };
   return { report: evaluate(input), capture, input };

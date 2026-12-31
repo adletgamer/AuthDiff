@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyConfigActions, evaluate, toToolResult, aggregateVerdict } from "./evaluate.ts";
-import { agentSpendingLimit, councilMigration, timeLockAdjustment } from "./fixtures.ts";
+import { agentSpendingLimit, councilMigration, POLICY, timeLockAdjustment } from "./fixtures.ts";
 import { formatAmount, formatDelay } from "./format.ts";
 
 test("la migración del council incumple umbral y demora", () => {
@@ -99,4 +99,76 @@ test("toToolResult no repite reglas cuando varios hallazgos incumplen la misma",
   const twice = { ...base, findings: [...base.findings, { ...limit, subject: "otro" }] };
   const rules = toToolResult(twice).violated_rules;
   assert.equal(rules.filter((r) => r === "spending_limits").length, 1);
+});
+
+// --- Casos que antes daban PASS ---------------------------------------------
+
+const baseLimit = (() => {
+  const add = agentSpendingLimit.actions.find((a) => a.kind === "AddSpendingLimit");
+  assert.ok(add && add.kind === "AddSpendingLimit");
+  // Un límite que por sí solo cumple: destino aprobado y justo en el máximo.
+  return {
+    ...add.spendingLimit,
+    amount: POLICY.rules.spendingLimits.maxAmountByMint[add.spendingLimit.mint]!,
+    destinations: [POLICY.rules.spendingLimits.allowedDestinations[0]!],
+  };
+})();
+const limits = (n: number, amount = baseLimit.amount) =>
+  Array.from({ length: n }, (_, i) => ({ ...baseLimit, address: `Lim${i}x`.padEnd(44, "1"), amount }));
+const adding = (list: ReturnType<typeof limits>) => ({
+  ...timeLockAdjustment,
+  actions: list.map((spendingLimit) => ({ kind: "AddSpendingLimit" as const, spendingLimit })),
+});
+
+test("un solo límite en el máximo cumple", () => {
+  assert.equal(evaluate(adding(limits(1))).verdict, "PASS");
+});
+
+test("varios límites no esquivan el máximo por token", () => {
+  const report = evaluate(adding(limits(20)));
+  assert.equal(report.verdict, "POLICY_VIOLATION");
+  assert.equal(report.summary, "Incumple 1 regla de tu política.");
+  const total = report.findings.filter((f) => f.status === "violation");
+  assert.equal(total.length, 1);
+  assert.match(total[0]!.message, /20 límites.*200\.000 USDC.*10\.000 USDC/);
+});
+
+test("la suma cuenta los límites que ya existían, y sumar hasta el máximo cumple", () => {
+  const half = String(BigInt(baseLimit.amount) / 2n);
+  const [a, b] = limits(2, half);
+  const before = { ...timeLockAdjustment.before, spendingLimits: [a!] };
+  assert.equal(evaluate({ ...adding([b!]), before }).verdict, "PASS");
+  const [c, d] = limits(2);
+  const over = evaluate({ ...adding([d!]), before: { ...before, spendingLimits: [c!] } });
+  assert.equal(over.verdict, "POLICY_VIOLATION");
+});
+
+test("cambiar los permisos de un miembro pide revisión", () => {
+  const member = timeLockAdjustment.before.members[0]!;
+  const report = evaluate({
+    ...timeLockAdjustment,
+    actions: [
+      { kind: "RemoveMember", address: member.address },
+      { kind: "AddMember", member: { address: member.address, permissions: { initiate: true, vote: true, execute: false } } },
+    ],
+  });
+  assert.equal(report.verdict, "REVIEW_REQUIRED");
+  const finding = report.findings.find((f) => f.ruleId === "member_changes")!;
+  assert.match(finding.after, /proponer, votar, ejecutar → proponer, votar/);
+});
+
+test("volver a agregar un miembro con los mismos permisos no es un cambio", () => {
+  const member = timeLockAdjustment.before.members[0]!;
+  const report = evaluate({
+    ...timeLockAdjustment,
+    actions: [{ kind: "RemoveMember", address: member.address }, { kind: "AddMember", member }],
+  });
+  assert.equal(report.verdict, "PASS");
+});
+
+test("si no se leyeron los límites existentes no hay PASS ni se afirma que no quedan", () => {
+  const report = evaluate({ ...timeLockAdjustment, spendingLimitsUnknown: true });
+  assert.equal(report.verdict, "INCONCLUSIVE");
+  assert.ok(!report.findings.some((f) => f.message.includes("No queda ningún límite")));
+  assert.ok(!report.coverage.checked.includes("spending_limits"));
 });
