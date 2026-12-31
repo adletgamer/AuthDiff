@@ -27,11 +27,12 @@ Para agentes, el mismo informe está en `https://authdiff.vercel.app/api/mcp` (v
 | MCP | `verify_proposal` (con `simulate` opcional), `get_report` y `get_policy`, sobre el mismo informe que la web. | `/api/mcp` |
 | API v1 | `POST /api/v1/verifications` con Idempotency-Key y `GET …/{id}/report`. | `apps/web/app/api/v1` |
 | Programa on-chain | `authdiff-guard` (Anchor). Como `config_authority`, solo deja pasar cambios de umbral y de demora que cumplen la política y que aprobaron los votantes actuales. | `programs/authdiff-guard` |
+| Preparación cuántica | En `/cuantico`: cuántas llaves Ed25519 bastan para mover fondos, qué impide rotarlas, en qué orden hacerlo, llaves compartidas entre multisigs y un CBOM en CycloneDX 1.6. No afirma que algo sea seguro: lo que firma un programa no se puede verificar desde la dirección. | `packages/verification/src/quantum.ts` |
 | Cola persistente | `simulation_jobs` en Supabase con reclamo atómico, para un worker fuera de Vercel. | `apps/worker/poll.mjs`, `supabase/migrations` |
 
 ## Evidencia
 
-- **CI** en cada PR: typecheck de 6 paquetes, 31 tests, `next build` y `cargo check` del guard.
+- **CI** en cada PR: typecheck de 6 paquetes, 45 tests, `next build` y `cargo check` del guard.
 - **Humo de producción** tras cada despliegue y una vez al día: `scripts/smoke.sh` recorre 16 flujos reales contra devnet.
 - **Simulaciones reales** sobre devnet, guardadas en `apps/worker/fixtures/` y validadas contra el contrato en los tests.
 - **Guard probado en Surfpool**, 6 casos:

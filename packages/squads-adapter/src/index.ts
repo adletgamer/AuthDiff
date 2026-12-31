@@ -213,6 +213,44 @@ export async function readSpendingLimits(conn: Connection, multisigPda: PublicKe
   );
 }
 
+// ---------- Lectura de un multisig sin propuesta (diagnóstico cuántico) ----------
+
+export const AUTHDIFF_GUARD_PROGRAM_ID =
+  process.env.AUTHDIFF_GUARD_PROGRAM_ID ?? "CmcE8AwybY3Jxekx1Hp58YEfDnFd4RmnSTdVudx9KykG";
+
+export class NotASquadsMultisigError extends Error {}
+
+export async function captureMultisig(conn: Connection, address: Address) {
+  const pda = new PublicKey(address);
+  const { context, value } = await conn.getAccountInfoAndContext(pda, "confirmed");
+  if (!value) throw new ProposalNotFoundError(`No existe el multisig ${address}`);
+  const discriminator = Buffer.from(sq.accounts.multisigDiscriminator);
+  if (value.owner.toBase58() !== SQUADS_V4_PROGRAM_ID || !value.data.subarray(0, 8).equals(discriminator)) {
+    throw new NotASquadsMultisigError(`${address} no es un multisig de Squads v4`);
+  }
+  const acc = sq.accounts.Multisig.fromAccountInfo(value)[0];
+  let limits: SpendingLimitSnapshot[] = [];
+  let spendingLimitsRead = true;
+  try {
+    limits = await readSpendingLimits(conn, pda);
+  } catch {
+    spendingLimitsRead = false;
+  }
+  return { snapshot: mapMultisig(address, acc, limits), slot: context.slot, spendingLimitsRead };
+}
+
+/** Clasifica quién firma: llave Ed25519, dirección sin llave privada, o el guard de este multisig. */
+export function signerKinds(multisig: Address) {
+  const [guard] = PublicKey.findProgramAddressSync(
+    [Buffer.from("guard"), new PublicKey(multisig).toBuffer()],
+    new PublicKey(AUTHDIFF_GUARD_PROGRAM_ID),
+  );
+  return (address: Address): "ed25519" | "program" | "authdiff_guard" => {
+    if (address === guard.toBase58()) return "authdiff_guard";
+    return PublicKey.isOnCurve(new PublicKey(address).toBytes()) ? "ed25519" : "program";
+  };
+}
+
 /** En Squads v4, un límite de gasto con esta mint es SOL nativo. */
 export const NATIVE_SOL_MINT = "11111111111111111111111111111111";
 

@@ -14,7 +14,7 @@ import {
 
 export type SupportedCluster = Extract<Cluster, "devnet" | "mainnet-beta">;
 
-const RPC: Record<SupportedCluster, string> = {
+export const RPC: Record<SupportedCluster, string> = {
   devnet: process.env.SOLANA_RPC_DEVNET ?? "https://api.devnet.solana.com",
   "mainnet-beta": process.env.SOLANA_RPC_MAINNET ?? "https://api.mainnet-beta.solana.com",
 };
