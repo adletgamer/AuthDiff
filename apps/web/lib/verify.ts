@@ -2,7 +2,7 @@
 // real del estado + motor de reglas. La simulación en fork se suma con reevaluate().
 import { Connection } from "@solana/web3.js";
 import { randomUUID } from "node:crypto";
-import type { Cluster, PolicyVersion, SimulationResult, VerificationReport } from "@authdiff/domain";
+import type { Cluster, Locale, PolicyVersion, SimulationResult, VerificationReport } from "@authdiff/domain";
 import { evaluate, POLICY, TOKENS, type EvaluationInput } from "@authdiff/verification";
 import {
   captureProposal,
@@ -22,6 +22,10 @@ export const RPC: Record<SupportedCluster, string> = {
 
 /** Política por defecto mientras no hay organizaciones con políticas propias en la UI. */
 export const DEMO_POLICY: PolicyVersion = { ...POLICY, name: "Política de demostración del Security Council" };
+
+export function demoPolicy(locale: Locale = "es"): PolicyVersion {
+  return locale === "en" ? { ...DEMO_POLICY, name: "Security Council demo policy" } : DEMO_POLICY;
+}
 
 export class VerificationInputError extends Error {}
 
@@ -46,9 +50,12 @@ export async function runVerification(params: {
   multisig: string;
   transactionIndex: string;
   policy?: PolicyVersion;
+  locale?: Locale;
 }): Promise<VerificationResult> {
+  const { locale = "es" } = params;
+  const t = (es: string, en: string) => (locale === "en" ? en : es);
   if (!/^\d{1,19}$/.test(params.transactionIndex)) {
-    throw new VerificationInputError("El índice de transacción debe ser un número entero.");
+    throw new VerificationInputError(t("El índice de transacción debe ser un número entero.", "The transaction index must be a whole number."));
   }
   const conn = new Connection(RPC[params.cluster], "confirmed");
   let capture: CapturedProposal;
@@ -57,23 +64,23 @@ export async function runVerification(params: {
       cluster: params.cluster,
       multisig: params.multisig,
       transactionIndex: params.transactionIndex,
-    });
+    }, locale);
   } catch (e) {
     if (e instanceof ProposalNotFoundError || e instanceof UnsupportedTransactionError) {
       throw new VerificationInputError(e.message);
     }
     if (e instanceof Error && /Invalid public key|Non-base58/i.test(e.message)) {
-      throw new VerificationInputError("La dirección del multisig no es válida.");
+      throw new VerificationInputError(t("La dirección del multisig no es válida.", "The multisig address is not valid."));
     }
     throw e;
   }
 
   const extraLimitations: string[] = [];
   if (!capture.spendingLimitsRead) {
-    extraLimitations.push("El RPC no permitió leer los límites de gasto existentes; solo se evaluaron los que crea esta propuesta.");
+    extraLimitations.push(t("El RPC no permitió leer los límites de gasto existentes; solo se evaluaron los que crea esta propuesta.", "The RPC did not allow reading existing spending limits; only those created by this proposal were evaluated."));
   }
   if (capture.proposalStatus !== "Active" && capture.proposalStatus !== "Draft") {
-    extraLimitations.push(`La propuesta está en estado ${capture.proposalStatus}; el informe describe el cambio, no si aún puede ejecutarse.`);
+    extraLimitations.push(t(`La propuesta está en estado ${capture.proposalStatus}; el informe describe el cambio, no si aún puede ejecutarse.`, `The proposal is ${capture.proposalStatus}; the report describes the change, not whether it can still be executed.`));
   }
 
   const mints = [
@@ -84,7 +91,7 @@ export async function runVerification(params: {
     ) ?? []),
   ];
   if (capture.vault) {
-    extraLimitations.push("Los dueños de las cuentas de destino se leyeron al verificar, aparte de la propuesta.");
+    extraLimitations.push(t("Los dueños de las cuentas de destino se leyeron al verificar, aparte de la propuesta.", "Destination account owners were read at verification time, separately from the proposal."));
   }
   const tokens = { ...(await readMintDecimals(conn, mints)), ...TOKENS };
 
@@ -97,10 +104,10 @@ export async function runVerification(params: {
       proposal: capture.proposalAddress,
       transactionIndex: params.transactionIndex,
       title: capture.vault
-        ? `Transacción de bóveda ${params.transactionIndex} (bóveda ${capture.vault.vaultIndex})`
-        : `Transacción de configuración ${params.transactionIndex}`,
+        ? t(`Transacción de bóveda ${params.transactionIndex} (bóveda ${capture.vault.vaultIndex})`, `Vault transaction ${params.transactionIndex} (vault ${capture.vault.vaultIndex})`)
+        : t(`Transacción de configuración ${params.transactionIndex}`, `Config transaction ${params.transactionIndex}`),
     },
-    policy: params.policy ?? DEMO_POLICY,
+    policy: params.policy ?? demoPolicy(locale),
     before: capture.before,
     actions: capture.actions,
     ...(capture.vault ? { vault: capture.vault } : {}),
@@ -109,6 +116,7 @@ export async function runVerification(params: {
     scenario: "live",
     spendingLimitsUnknown: !capture.spendingLimitsRead,
     extraLimitations,
+    locale,
   };
   return { report: evaluate(input), capture, input };
 }

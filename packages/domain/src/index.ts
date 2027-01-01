@@ -216,3 +216,6 @@ export interface VerificationReport {
 }
 
 export const ENGINE_VERSION = "0.1.0-pre";
+
+/** Idioma de los textos que se muestran a una persona. El español es el valor por defecto. */
+export type Locale = "es" | "en";

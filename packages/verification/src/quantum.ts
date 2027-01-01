@@ -7,7 +7,8 @@
 //
 // Nunca se concluye "seguro": lo que firma un programa no se puede verificar
 // desde la dirección.
-import type { Address, MemberSnapshot, MultisigSnapshot, SpendingLimitSnapshot, U64String } from "@authdiff/domain";
+import type { Address, Locale, MemberSnapshot, MultisigSnapshot, SpendingLimitSnapshot, U64String } from "@authdiff/domain";
+import { translator } from "./format.ts";
 
 /** ed25519 = llave normal; program = dirección sin llave privada (PDA); authdiff_guard = el PDA de nuestro guard. */
 export type SignerKind = "ed25519" | "program" | "authdiff_guard";
@@ -74,8 +75,10 @@ export function assessQuantum(input: {
   kindOf: (address: Address) => SignerKind;
   /** true si no se pudieron leer los límites de gasto. */
   limitsUnknown?: boolean;
+  locale?: Locale;
 }): QuantumAssessment {
   const { snapshot: s, kindOf, limitsUnknown = false } = input;
+  const t = translator(input.locale);
   const limits = s.spendingLimits.filter(usable);
   const authority = s.configAuthority;
 
@@ -124,48 +127,48 @@ export function assessQuantum(input: {
   const issue = (code: QuantumIssue["code"], severity: QuantumIssue["severity"], message: string) =>
     issues.push({ code, severity, message });
   if (authorityKind === "authdiff_guard") {
-    issue("guard-blocks", "blocks", "La autoridad de configuración es authdiff-guard, que solo cambia el umbral y la demora. No permite rotar firmantes ni cambiar la autoridad.");
+    issue("guard-blocks", "blocks", t("La autoridad de configuración es authdiff-guard, que solo cambia el umbral y la demora. No permite rotar firmantes ni cambiar la autoridad.", "The config authority is authdiff-guard, which only changes the threshold and the delay. It cannot rotate signers or change the authority."));
   }
   if (authorityKind === "ed25519") {
-    issue("config-key", "warning", "Una sola llave (la autoridad de configuración) puede cambiar miembros y umbral.");
+    issue("config-key", "warning", t("Una sola llave (la autoridad de configuración) puede cambiar miembros y umbral.", "A single key (the config authority) can change members and threshold."));
   }
   if (authorityKind === "program") {
-    issue("config-program", "warning", "La autoridad de configuración la controla un programa: poder rotar firmantes depende de él.");
+    issue("config-program", "warning", t("La autoridad de configuración la controla un programa: poder rotar firmantes depende de él.", "The config authority is controlled by a program: rotating signers depends on it."));
   }
   if (oneKey.length > 0) {
-    issue("limit-members", "warning", `${oneKey.length} límite(s) de gasto se usan con una sola llave. Tienen su propia lista: quitar un miembro del multisig no lo quita del límite.`);
+    issue("limit-members", "warning", t(`${oneKey.length} límite(s) de gasto se usan con una sola llave. Tienen su propia lista: quitar un miembro del multisig no lo quita del límite.`, `${oneKey.length} spending limit(s) can be used with a single key. They keep their own list: removing a multisig member does not remove them from the limit.`));
   }
   if (limitsUnknown) {
-    issue("limits-unknown", "warning", "No se pudieron leer los límites de gasto; podrían bajar el mínimo a una llave.");
+    issue("limits-unknown", "warning", t("No se pudieron leer los límites de gasto; podrían bajar el mínimo a una llave.", "Spending limits could not be read; they could lower the minimum to one key."));
   }
   if (!authority && voters <= s.threshold) {
-    issue("no-spare", "warning", "El umbral exige a todos los votantes: si uno pierde su llave o no puede migrar, no se puede rotar a nadie.");
+    issue("no-spare", "warning", t("El umbral exige a todos los votantes: si uno pierde su llave o no puede migrar, no se puede rotar a nadie.", "The threshold requires every voter: if one loses their key or cannot migrate, nobody can be rotated."));
   }
   if (s.timeLockSeconds > 0) {
-    issue("time-lock", "info", "Cada cambio de firmantes tendrá que esperar la demora del multisig.");
+    issue("time-lock", "info", t("Cada cambio de firmantes tendrá que esperar la demora del multisig.", "Every signer change will have to wait for the multisig delay."));
   }
 
   const plan: string[] = [];
   if (authorityKind === "authdiff_guard") {
-    plan.push("Actualice el programa authdiff-guard para que permita rotar firmantes. Sin eso no se puede migrar.");
+    plan.push(t("Actualice el programa authdiff-guard para que permita rotar firmantes. Sin eso no se puede migrar.", "Upgrade the authdiff-guard program so it allows rotating signers. Without that you cannot migrate."));
   }
   if (authorityKind === "ed25519") {
-    plan.push("Quite la autoridad de configuración de una sola llave: déjela vacía o en otro multisig.");
+    plan.push(t("Quite la autoridad de configuración de una sola llave: déjela vacía o en otro multisig.", "Remove the single-key config authority: leave it empty or give it to another multisig."));
   }
   if (oneKey.length > 0) {
-    plan.push("Elimine o rehaga los límites de gasto que dependen de llaves Ed25519.");
+    plan.push(t("Elimine o rehaga los límites de gasto que dependen de llaves Ed25519.", "Remove or recreate the spending limits that depend on Ed25519 keys."));
   }
   if (!authority && voters <= s.threshold) {
-    plan.push("Agregue un firmante de repuesto, para que el umbral no exija a todos.");
+    plan.push(t("Agregue un firmante de repuesto, para que el umbral no exija a todos.", "Add a spare signer, so the threshold does not require everyone."));
   }
   if (forgeable.length > 0) {
-    plan.push("Elija un firmante poscuántico y pruébelo en devnet. A diciembre de 2026 no conocemos uno listo para producción en Squads.");
+    plan.push(t("Elija un firmante poscuántico y pruébelo en devnet. A diciembre de 2026 no conocemos uno listo para producción en Squads.", "Choose a post-quantum signer and test it on devnet. As of December 2026 we know of none ready for production on Squads."));
     if (votersToReplace > 0) {
-      plan.push(`Reemplace al menos ${votersToReplace} votante(s): alta del nuevo y baja del anterior en la misma transacción, de uno en uno, comprobando que el nuevo puede votar antes de seguir.`);
+      plan.push(t(`Reemplace al menos ${votersToReplace} votante(s): alta del nuevo y baja del anterior en la misma transacción, de uno en uno, comprobando que el nuevo puede votar antes de seguir.`, `Replace at least ${votersToReplace} voter(s): add the new one and remove the old one in the same transaction, one at a time, checking that the new one can vote before continuing.`));
     }
-    plan.push("Antes de cada cambio, ejecute o cancele las propuestas pendientes (el cambio las invalida) y verifique la transacción en AuthDiff.");
+    plan.push(t("Antes de cada cambio, ejecute o cancele las propuestas pendientes (el cambio las invalida) y verifique la transacción en AuthDiff.", "Before each change, execute or cancel pending proposals (the change invalidates them) and check the transaction in AuthDiff."));
   } else {
-    plan.push("Revise qué programa controla cada firmante y qué llaves hay detrás: desde la dirección no se puede saber.");
+    plan.push(t("Revise qué programa controla cada firmante y qué llaves hay detrás: desde la dirección no se puede saber.", "Check which program controls each signer and which keys are behind it: the address alone cannot tell you."));
   }
 
   return {

@@ -54,6 +54,9 @@ p { margin: 0; }
 .nav a { padding: 10px 14px; border-radius: var(--r); color: var(--pizarra); text-decoration: none; }
 .nav a[aria-current="page"] { background: var(--indigo-suave); color: var(--indigo); font-weight: 600; }
 .red { margin-left: auto; font-size: 14px; color: var(--texto-2); }
+.idioma { display: flex; gap: 2px; border: 1px solid var(--linea); border-radius: var(--r); padding: 2px; }
+.idioma a { padding: 4px 10px; border-radius: var(--r); font-size: 13px; font-weight: 600; color: var(--pizarra); text-decoration: none; }
+.idioma a[aria-current="true"] { background: var(--indigo-suave); color: var(--indigo); }
 
 main.contenedor { padding-block: 40px 80px; display: flex; flex-direction: column; gap: 32px; }
 @media (max-width: 520px) { .panel { padding: 18px; } .veredicto { padding: 20px; } }
