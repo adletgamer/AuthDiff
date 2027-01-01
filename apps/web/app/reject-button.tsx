@@ -5,6 +5,7 @@
 // comprueba que la propuesta siga activa; la wallet solo firma y envía.
 import { useState } from "react";
 import { getWallets } from "@wallet-standard/app";
+import type { Locale } from "@/lib/locale";
 
 type Props = {
   multisig: string;
@@ -12,6 +13,7 @@ type Props = {
   reportId: string;
   /** Motivo por el que no se puede firmar aquí (demo, otra red, propuesta no activa). */
   disabledReason?: string;
+  locale: Locale;
 };
 
 type Phase =
@@ -58,14 +60,15 @@ function base58(bytes: Uint8Array): string {
   return out;
 }
 
-export function RejectButton({ multisig, transactionIndex, reportId, disabledReason }: Props) {
+export function RejectButton({ multisig, transactionIndex, reportId, disabledReason, locale }: Props) {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
+  const t = (es: string, en: string) => (locale === "en" ? en : es);
 
   if (disabledReason) {
     return (
       <>
         <button type="button" className="boton boton-claro" aria-disabled="true" aria-describedby="firmar-nota">
-          Firmar un rechazo en Squads
+          {t("Firmar un rechazo en Squads", "Sign a rejection in Squads")}
         </button>
         <p className="nota" id="firmar-nota">{disabledReason}</p>
       </>
@@ -74,39 +77,39 @@ export function RejectButton({ multisig, transactionIndex, reportId, disabledRea
 
   async function reject(wallet: WalletLike) {
     try {
-      setPhase({ kind: "working", step: `Conectando ${wallet.name}…` });
+      setPhase({ kind: "working", step: t(`Conectando ${wallet.name}…`, `Connecting ${wallet.name}…`) });
       const { accounts } = await (wallet.features["standard:connect"] as ConnectFeature).connect();
       const account = accounts.find((a) => a.chains.includes(CHAIN)) ?? accounts[0];
-      if (!account) throw new Error("La wallet no compartió ninguna cuenta.");
+      if (!account) throw new Error(t("La wallet no compartió ninguna cuenta.", "The wallet did not share any account."));
 
-      setPhase({ kind: "working", step: "Comprobando que la propuesta siga activa…" });
+      setPhase({ kind: "working", step: t("Comprobando que la propuesta siga activa…", "Checking that the proposal is still active…") });
       const res = await fetch("/api/v1/rejections", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ cluster: "devnet", multisigAddress: multisig, transactionIndex, member: account.address, reportId }),
       });
       const body = (await res.json()) as { transaction?: string; detail?: string };
-      if (!res.ok || !body.transaction) throw new Error(body.detail ?? "No se pudo preparar el rechazo.");
+      if (!res.ok || !body.transaction) throw new Error(body.detail ?? t("No se pudo preparar el rechazo.", "Could not prepare the rejection."));
 
-      setPhase({ kind: "working", step: "Firma el rechazo en tu wallet…" });
+      setPhase({ kind: "working", step: t("Firma el rechazo en tu wallet…", "Sign the rejection in your wallet…") });
       const transaction = Uint8Array.from(atob(body.transaction), (c) => c.charCodeAt(0));
       const [out] = await (wallet.features["solana:signAndSendTransaction"] as SignAndSendFeature).signAndSendTransaction({
         account,
         chain: CHAIN,
         transaction,
       });
-      if (!out) throw new Error("La wallet no devolvió la firma.");
+      if (!out) throw new Error(t("La wallet no devolvió la firma.", "The wallet did not return a signature."));
       setPhase({ kind: "sent", signature: base58(out.signature) });
     } catch (e) {
-      const message = e instanceof Error ? e.message : "No se pudo firmar.";
-      setPhase({ kind: "error", message: /reject|denied|cancel/i.test(message) ? "Cancelaste la firma en la wallet." : message });
+      const message = e instanceof Error ? e.message : t("No se pudo firmar.", "Could not sign.");
+      setPhase({ kind: "error", message: /reject|denied|cancel/i.test(message) ? t("Cancelaste la firma en la wallet.", "You cancelled the signature in the wallet.") : message });
     }
   }
 
   function start() {
     const wallets = eligibleWallets();
     if (wallets.length === 0) {
-      setPhase({ kind: "error", message: "No encontramos una wallet de Solana compatible en este navegador (Phantom, Solflare o Backpack)." });
+      setPhase({ kind: "error", message: t("No encontramos una wallet de Solana compatible en este navegador (Phantom, Solflare o Backpack).", "We found no compatible Solana wallet in this browser (Phantom, Solflare or Backpack).") });
     } else if (wallets.length === 1) {
       void reject(wallets[0]!);
     } else {
@@ -124,11 +127,11 @@ export function RejectButton({ multisig, transactionIndex, reportId, disabledRea
           disabled={phase.kind === "working"}
           aria-describedby="firmar-nota"
         >
-          {phase.kind === "working" ? phase.step : "Firmar un rechazo en Squads"}
+          {phase.kind === "working" ? phase.step : t("Firmar un rechazo en Squads", "Sign a rejection in Squads")}
         </button>
       )}
       {phase.kind === "choosing" && (
-        <div className="elegir-wallet" role="group" aria-label="Elige una wallet">
+        <div className="elegir-wallet" role="group" aria-label={t("Elige una wallet", "Choose a wallet")}>
           {phase.wallets.map((w) => (
             <button key={w.name} type="button" className="boton boton-borde" onClick={() => void reject(w)}>
               {w.name}
@@ -139,15 +142,15 @@ export function RejectButton({ multisig, transactionIndex, reportId, disabledRea
       <p className="nota" id="firmar-nota" role={phase.kind === "error" ? "alert" : undefined} aria-live="polite">
         {phase.kind === "sent" ? (
           <>
-            Rechazo enviado a devnet.{" "}
+            {t("Rechazo enviado a devnet.", "Rejection sent to devnet.")}{" "}
             <a href={`https://explorer.solana.com/tx/${phase.signature}?cluster=devnet`} target="_blank" rel="noreferrer">
-              Ver la transacción
+              {t("Ver la transacción", "View the transaction")}
             </a>
           </>
         ) : phase.kind === "error" ? (
           phase.message
         ) : (
-          "Acción de gobernanza en devnet: tu wallet de miembro vota en contra de la propuesta."
+          t("Acción de gobernanza en devnet: tu wallet de miembro vota en contra de la propuesta.", "Governance action on devnet: your member wallet votes against the proposal.")
         )}
       </p>
     </>

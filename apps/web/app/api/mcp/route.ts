@@ -8,7 +8,8 @@ import type { VerificationReport } from "@authdiff/domain";
 import { toToolResult } from "@authdiff/verification";
 import { resolveOrganization } from "@/lib/auth";
 import { admin, hashKey, loadVerification, saveVerification } from "@/lib/db";
-import { DEMO_POLICY, reevaluate, runVerification, VerificationInputError } from "@/lib/verify";
+import { demoPolicy, reevaluate, runVerification, VerificationInputError } from "@/lib/verify";
+import { parseLocale, type Locale } from "@/lib/locale";
 import { sandboxSimulationEnabled, simulateInSandbox, SimulationError } from "@/lib/simulate-sandbox";
 
 export const runtime = "nodejs";
@@ -33,30 +34,33 @@ function toolError(message: string) {
   return { isError: true, content: [{ type: "text" as const, text: message }] };
 }
 
-function server(orgId: string) {
+function server(orgId: string, locale: Locale) {
+  const t = (es: string, en: string) => (locale === "en" ? en : es);
   return createMcpHandler(
     (s) => {
       s.registerTool(
         "verify_proposal",
         {
-          title: "Verificar una propuesta de Squads",
-          description:
+          title: t("Verificar una propuesta de Squads", "Verify a Squads proposal"),
+          description: t(
             "Lee de la red una propuesta de un multisig de Squads v4, de configuración o de bóveda (pagos, delegados, autoridades, actualizaciones de programas), y la compara con la política. Devuelve PASS, POLICY_VIOLATION, REVIEW_REQUIRED o INCONCLUSIVE con las reglas incumplidas. Con simulate=true además ejecuta los cambios de configuración en un fork de la red con firmantes de prueba (tarda hasta un minuto).",
+            "Reads a Squads v4 multisig proposal from the network, a config or vault transaction (payments, delegates, authorities, program upgrades), and compares it with the policy. Returns PASS, POLICY_VIOLATION, REVIEW_REQUIRED or INCONCLUSIVE with the broken rules. With simulate=true it also executes config changes on a fork with test signers (takes up to a minute).",
+          ),
           inputSchema: z.object({
-            cluster: z.enum(["devnet", "mainnet-beta"]).describe("Red de Solana"),
-            multisig_address: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/).describe("Dirección base58 del multisig"),
-            transaction_index: z.string().regex(/^\d{1,19}$/).describe("Índice de la transacción en el multisig"),
-            simulate: z.boolean().optional().describe("Ejecutar también la propuesta en un fork de Surfpool"),
+            cluster: z.enum(["devnet", "mainnet-beta"]).describe(t("Red de Solana", "Solana network")),
+            multisig_address: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/).describe(t("Dirección base58 del multisig", "Base58 multisig address")),
+            transaction_index: z.string().regex(/^\d{1,19}$/).describe(t("Índice de la transacción en el multisig", "Transaction index in the multisig")),
+            simulate: z.boolean().optional().describe(t("Ejecutar también la propuesta en un fork de Surfpool", "Also execute the proposal on a Surfpool fork")),
           }),
         },
         async ({ cluster, multisig_address, transaction_index, simulate }) => {
           let verification;
           try {
-            verification = await runVerification({ cluster, multisig: multisig_address, transactionIndex: transaction_index });
+            verification = await runVerification({ cluster, multisig: multisig_address, transactionIndex: transaction_index, locale });
           } catch (e) {
             if (e instanceof VerificationInputError) return toolError(e.message);
             console.error("mcp verify", e);
-            return toolError("No pudimos leer la red. Reintenta en unos segundos.");
+            return toolError(t("No pudimos leer la red. Reintenta en unos segundos.", "We could not read the network. Try again in a few seconds."));
           }
           let report = verification.report;
           let simulation: "not_requested" | "completed" | "unavailable" | "failed" = "not_requested";
@@ -65,13 +69,13 @@ function server(orgId: string) {
               simulation = "unavailable";
             } else {
               try {
-                const sim = await simulateInSandbox({ cluster, multisig: multisig_address, transactionIndex: transaction_index });
+                const sim = await simulateInSandbox({ cluster, multisig: multisig_address, transactionIndex: transaction_index, locale });
                 report = reevaluate(verification.input, sim);
                 simulation = "completed";
               } catch (e) {
                 console.error("mcp simulate", e);
-                const why = e instanceof SimulationError ? e.message : "El sandbox no respondió.";
-                report = reevaluate(verification.input, null, `La simulación no terminó: ${why}`);
+                const why = e instanceof SimulationError ? e.message : t("El sandbox no respondió.", "The sandbox did not respond.");
+                report = reevaluate(verification.input, null, `${t("La simulación no terminó", "The simulation did not finish")}: ${why}`);
                 simulation = "failed";
               }
             }
@@ -102,16 +106,16 @@ function server(orgId: string) {
       s.registerTool(
         "get_report",
         {
-          title: "Obtener un informe guardado",
-          description: "Devuelve un informe de AuthDiff ya guardado, por su verification_id. Solo funciona si el despliegue tiene persistencia configurada.",
+          title: t("Obtener un informe guardado", "Get a saved report"),
+          description: t("Devuelve un informe de AuthDiff ya guardado, por su verification_id. Solo funciona si el despliegue tiene persistencia configurada.", "Returns a saved AuthDiff report by its verification_id. Only works if the deployment has persistence configured."),
           inputSchema: z.object({ verification_id: z.string().uuid() }),
         },
         async ({ verification_id }) => {
           if (!admin()) {
-            return toolError("Este despliegue no guarda informes. Usa verify_proposal: devuelve el informe completo en structuredContent.report.");
+            return toolError(t("Este despliegue no guarda informes. Usa verify_proposal: devuelve el informe completo en structuredContent.report.", "This deployment does not store reports. Use verify_proposal: it returns the full report in structuredContent.report."));
           }
           const loaded = await loadVerification(verification_id, orgId, reevaluate);
-          if (!loaded) return toolError("No hay un informe con ese id para tu organización.");
+          if (!loaded) return toolError(t("No hay un informe con ese id para tu organización.", "There is no report with that id for your organisation."));
           return toolResponse(loaded.report, { verification_id, status: loaded.status });
         },
       );
@@ -119,12 +123,13 @@ function server(orgId: string) {
       s.registerTool(
         "get_policy",
         {
-          title: "Ver la política que se aplica",
-          description: "Devuelve las reglas de la política con la que se evalúan las propuestas: umbral mínimo, rango de demora, límites de gasto y pagos desde la bóveda.",
+          title: t("Ver la política que se aplica", "Show the applied policy"),
+          description: t("Devuelve las reglas de la política con la que se evalúan las propuestas: umbral mínimo, rango de demora, límites de gasto y pagos desde la bóveda.", "Returns the policy rules used to evaluate proposals: minimum threshold, delay range, spending limits and vault payments."),
           inputSchema: z.object({}),
         },
         async () => {
-          const p = { policy_id: DEMO_POLICY.policyId, version: DEMO_POLICY.version, name: DEMO_POLICY.name, rules: DEMO_POLICY.rules };
+          const policy = demoPolicy(locale);
+          const p = { policy_id: policy.policyId, version: policy.version, name: policy.name, rules: policy.rules };
           return { content: [{ type: "text" as const, text: JSON.stringify(p, null, 2) }], structuredContent: p };
         },
       );
@@ -142,7 +147,7 @@ async function handler(req: Request): Promise<Response> {
       { status: 401 },
     );
   }
-  return server(orgId)(req);
+  return server(orgId, parseLocale(new URL(req.url).searchParams.get("lang")))(req);
 }
 
 export { handler as GET, handler as POST, handler as DELETE };

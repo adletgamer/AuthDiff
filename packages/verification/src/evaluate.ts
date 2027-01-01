@@ -5,6 +5,7 @@ import {
   type Coverage,
   type Evidence,
   type Finding,
+  type Locale,
   type MemberPermissions,
   type MultisigSnapshot,
   type PolicyVersion,
@@ -17,7 +18,7 @@ import {
   type Verdict,
   type VerificationReport,
 } from "@authdiff/domain";
-import { formatAmount, formatDelay, formatPeriod, shortAddress } from "./format.ts";
+import { formatAmount, formatDelay, formatPeriod, shortAddress, translator } from "./format.ts";
 import { vaultFindings } from "./vault.ts";
 
 export interface TokenInfo {
@@ -43,6 +44,8 @@ export interface EvaluationInput {
   spendingLimitsUnknown?: boolean;
   /** Límites de cobertura detectados al leer el estado (por ejemplo, límites de gasto no leídos). */
   extraLimitations?: string[];
+  /** Idioma del informe. No cambia ningún veredicto. */
+  locale?: Locale;
 }
 
 export interface AppliedConfig {
@@ -96,16 +99,22 @@ export function applyConfigActions(before: MultisigSnapshot, actions: ConfigActi
   return { after, unsupported };
 }
 
-function firmas(n: number): string {
-  return n === 1 ? "firma" : "firmas";
+function firmas(n: number, locale?: Locale): string {
+  const t = translator(locale);
+  return n === 1 ? t("firma", "signature") : t("firmas", "signatures");
 }
 
 function voters(snapshot: MultisigSnapshot): number {
   return snapshot.members.filter((m) => m.permissions.vote).length;
 }
 
-function describeApproval(snapshot: MultisigSnapshot): string {
-  return `${snapshot.threshold} de ${voters(snapshot)} ${firmas(voters(snapshot))}, demora de ${formatDelay(snapshot.timeLockSeconds)}`;
+function describeApproval(snapshot: MultisigSnapshot, locale?: Locale): string {
+  const n = voters(snapshot);
+  const delay = formatDelay(snapshot.timeLockSeconds, locale);
+  return translator(locale)(
+    `${snapshot.threshold} de ${n} ${firmas(n, locale)}, demora de ${delay}`,
+    `${snapshot.threshold} of ${n} ${firmas(n, locale)}, ${delay} delay`,
+  );
 }
 
 function decoded(description: string): Evidence {
@@ -129,37 +138,49 @@ function availableIn30Days(limit: SpendingLimitSnapshot): bigint {
   return availableNow(limit) * DRAWS_IN_30_DAYS[limit.period];
 }
 
-function describeLimit(limit: SpendingLimitSnapshot, tokens: Record<Address, TokenInfo>): string {
+function describeLimit(limit: SpendingLimitSnapshot, tokens: Record<Address, TokenInfo>, locale?: Locale): string {
+  const t = translator(locale);
   const token = tokens[limit.mint];
   const format = (raw: string) =>
-    token ? formatAmount(raw, token.decimals, token.symbol) : `${raw} unidades de ${shortAddress(limit.mint)}`;
+    token ? formatAmount(raw, token.decimals, token.symbol, locale) : t(`${raw} unidades de ${shortAddress(limit.mint)}`, `${raw} units of ${shortAddress(limit.mint)}`);
   const partlySpent = availableNow(limit) !== BigInt(limit.amount);
   const amount = partlySpent
-    ? `${format(String(availableNow(limit)))} (saldo de ${format(limit.amount)})`
+    ? t(`${format(String(availableNow(limit)))} (saldo de ${format(limit.amount)})`, `${format(String(availableNow(limit)))} (left of ${format(limit.amount)})`)
     : format(limit.amount);
   const dest =
     limit.destinations.length === 0
-      ? "a cualquier destino"
-      : `a ${limit.destinations.length} ${limit.destinations.length === 1 ? "destino" : "destinos"}`;
+      ? t("a cualquier destino", "to any destination")
+      : t(
+          `a ${limit.destinations.length} ${limit.destinations.length === 1 ? "destino" : "destinos"}`,
+          `to ${limit.destinations.length} ${limit.destinations.length === 1 ? "destination" : "destinations"}`,
+        );
   const who = limit.members.map(shortAddress).join(", ");
-  return `${who} puede mover ${amount} ${formatPeriod(limit.period)} ${dest}, sin propuesta`;
+  const period = formatPeriod(limit.period, locale);
+  return t(`${who} puede mover ${amount} ${period} ${dest}, sin propuesta`, `${who} can move ${amount} ${period} ${dest}, without a proposal`);
 }
 
 function thresholdFinding(input: EvaluationInput, after: MultisigSnapshot): Finding {
-  const { before, policy, actions } = input;
+  const { before, policy, actions, locale } = input;
+  const t = translator(locale);
   const min = policy.rules.minThreshold;
   const changed = actions.some((a) => a.kind === "ChangeThreshold" || a.kind === "AddMember" || a.kind === "RemoveMember");
   const evidence: Evidence[] = [];
   for (const a of actions) {
     if (a.kind === "ChangeThreshold") evidence.push(decoded(`ChangeThreshold: ${before.threshold} → ${a.newThreshold}`));
   }
-  evidence.push(diff(`Umbral ${before.threshold} → ${after.threshold}; votantes ${voters(before)} → ${voters(after)}`));
+  evidence.push(diff(t(
+    `Umbral ${before.threshold} → ${after.threshold}; votantes ${voters(before)} → ${voters(after)}`,
+    `Threshold ${before.threshold} → ${after.threshold}; voters ${voters(before)} → ${voters(after)}`,
+  )));
 
   const base = {
     ruleId: "min_threshold",
-    capability: "Aprobar y ejecutar propuestas (mover fondos de las bóvedas, cambiar la configuración)",
-    before: describeApproval(before),
-    after: describeApproval(after),
+    capability: t(
+      "Aprobar y ejecutar propuestas (mover fondos de las bóvedas, cambiar la configuración)",
+      "Approve and execute proposals (move vault funds, change settings)",
+    ),
+    before: describeApproval(before, locale),
+    after: describeApproval(after, locale),
     evidence,
   };
 
@@ -167,7 +188,10 @@ function thresholdFinding(input: EvaluationInput, after: MultisigSnapshot): Find
     return {
       ...base,
       status: "review",
-      message: `El umbral (${after.threshold}) supera a los votantes (${voters(after)}). Squads debería rechazar el cambio; confírmalo en la simulación.`,
+      message: t(
+        `El umbral (${after.threshold}) supera a los votantes (${voters(after)}). Squads debería rechazar el cambio; confírmalo en la simulación.`,
+        `The threshold (${after.threshold}) is higher than the number of voters (${voters(after)}). Squads should reject the change; confirm it in the simulation.`,
+      ),
     };
   }
   if (after.threshold < min) {
@@ -175,15 +199,21 @@ function thresholdFinding(input: EvaluationInput, after: MultisigSnapshot): Find
       ...base,
       status: "violation",
       message: changed
-        ? `El umbral pasa a ${after.threshold} ${firmas(after.threshold)}; tu política exige al menos ${min}.`
-        : `El umbral ya era de ${after.threshold} ${firmas(after.threshold)} y tu política exige al menos ${min}.`,
+        ? t(`El umbral pasa a ${after.threshold} ${firmas(after.threshold)}; tu política exige al menos ${min}.`, `The threshold drops to ${after.threshold} ${firmas(after.threshold, locale)}; your policy requires at least ${min}.`)
+        : t(`El umbral ya era de ${after.threshold} ${firmas(after.threshold)} y tu política exige al menos ${min}.`, `The threshold was already ${after.threshold} ${firmas(after.threshold, locale)} and your policy requires at least ${min}.`),
     };
   }
-  return { ...base, status: "pass", message: `El umbral queda en ${after.threshold} ${firmas(after.threshold)}; tu política exige al menos ${min}.` };
+  return {
+    ...base,
+    status: "pass",
+    message: t(`El umbral queda en ${after.threshold} ${firmas(after.threshold)}; tu política exige al menos ${min}.`, `The threshold stays at ${after.threshold} ${firmas(after.threshold, locale)}; your policy requires at least ${min}.`),
+  };
 }
 
 function timeLockFinding(input: EvaluationInput, after: MultisigSnapshot): Finding {
-  const { before, policy, actions } = input;
+  const { before, policy, actions, locale } = input;
+  const t = translator(locale);
+  const delay = (seconds: number) => formatDelay(seconds, locale);
   const { minTimeLockSeconds: min, maxTimeLockSeconds: max } = policy.rules;
   const evidence: Evidence[] = [];
   for (const a of actions) {
@@ -191,54 +221,60 @@ function timeLockFinding(input: EvaluationInput, after: MultisigSnapshot): Findi
       evidence.push(decoded(`SetTimeLock: ${before.timeLockSeconds} s → ${a.newTimeLockSeconds} s`));
     }
   }
-  evidence.push(diff(`Demora ${before.timeLockSeconds} s → ${after.timeLockSeconds} s`));
+  evidence.push(diff(t(`Demora ${before.timeLockSeconds} s → ${after.timeLockSeconds} s`, `Delay ${before.timeLockSeconds} s → ${after.timeLockSeconds} s`)));
   const base = {
     ruleId: "time_lock_range",
-    capability: "Tiempo para detectar y cancelar una propuesta aprobada",
-    before: formatDelay(before.timeLockSeconds),
-    after: formatDelay(after.timeLockSeconds),
+    capability: t("Tiempo para detectar y cancelar una propuesta aprobada", "Time to spot and cancel an approved proposal"),
+    before: delay(before.timeLockSeconds),
+    after: delay(after.timeLockSeconds),
     evidence,
   };
   if (after.timeLockSeconds < min) {
     return {
       ...base,
       status: "violation",
-      message: `El multisig tendrá una demora configurada de ${formatDelay(after.timeLockSeconds)}; tu política exige al menos ${formatDelay(min)}.`,
+      message: t(`El multisig tendrá una demora configurada de ${delay(after.timeLockSeconds)}; tu política exige al menos ${delay(min)}.`, `The multisig will have a ${delay(after.timeLockSeconds)} delay; your policy requires at least ${delay(min)}.`),
     };
   }
   if (after.timeLockSeconds > max) {
     return {
       ...base,
       status: "violation",
-      message: `La demora pasa a ${formatDelay(after.timeLockSeconds)}; tu política permite como máximo ${formatDelay(max)}, para no bloquear los fondos.`,
+      message: t(`La demora pasa a ${delay(after.timeLockSeconds)}; tu política permite como máximo ${delay(max)}, para no bloquear los fondos.`, `The delay becomes ${delay(after.timeLockSeconds)}; your policy allows at most ${delay(max)}, so funds do not get stuck.`),
     };
   }
-  return { ...base, status: "pass", message: `La demora queda en ${formatDelay(after.timeLockSeconds)}, dentro de tu política.` };
+  return { ...base, status: "pass", message: t(`La demora queda en ${delay(after.timeLockSeconds)}, dentro de tu política.`, `The delay stays at ${delay(after.timeLockSeconds)}, within your policy.`) };
 }
 
 function configAuthorityFinding(input: EvaluationInput, after: MultisigSnapshot): Finding {
   const allowed = input.policy.rules.allowedConfigAuthorities;
   const authority = after.configAuthority;
-  const describe = (a: Address | null) => (a === null ? "Solo el propio multisig, con su umbral" : `La llave ${shortAddress(a)}, sola`);
+  const t = translator(input.locale);
+  const describe = (a: Address | null) =>
+    a === null ? t("Solo el propio multisig, con su umbral", "Only the multisig itself, with its threshold") : t(`La llave ${shortAddress(a)}, sola`, `Key ${shortAddress(a)}, alone`);
   const base = {
     ruleId: "config_authority",
-    capability: "Cambiar miembros, umbral y límites de gasto",
+    capability: t("Cambiar miembros, umbral y límites de gasto", "Change members, threshold and spending limits"),
     before: describe(input.before.configAuthority),
     after: describe(authority),
-    evidence: [diff(`config_authority: ${input.before.configAuthority ?? "ninguna"} → ${authority ?? "ninguna"}`)],
+    evidence: [diff(`config_authority: ${input.before.configAuthority ?? t("ninguna", "none")} → ${authority ?? t("ninguna", "none")}`)],
   };
   if (authority === null || allowed.includes(authority)) {
-    return { ...base, status: "pass", message: "Ninguna llave no aprobada controla la configuración." };
+    return { ...base, status: "pass", message: t("Ninguna llave no aprobada controla la configuración.", "No unapproved key controls the settings.") };
   }
   return {
     ...base,
     status: "violation",
-    message: `La llave ${shortAddress(authority)} puede cambiar la configuración sin pasar por el umbral, y tu política no la aprueba.`,
+    message: t(`La llave ${shortAddress(authority)} puede cambiar la configuración sin pasar por el umbral, y tu política no la aprueba.`, `Key ${shortAddress(authority)} can change the settings without reaching the threshold, and your policy does not approve it.`),
   };
 }
 
 function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot): Finding[] {
   const rules = input.policy.rules.spendingLimits;
+  const { locale } = input;
+  const t = translator(locale);
+  const capability = t("Gastar sin propuesta (límites de gasto)", "Spend without a proposal (spending limits)");
+  const nobody = t("Nadie", "Nobody");
   const beforeAddrs = new Set(input.before.spendingLimits.map((s) => s.address));
   const findings: Finding[] = [];
 
@@ -249,11 +285,11 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
       {
         ruleId: "spending_limits",
         status: "pass",
-        capability: "Gastar sin propuesta (límites de gasto)",
-        before: input.before.spendingLimits.length === 0 ? "Nadie" : `${input.before.spendingLimits.length} límites`,
-        after: "Nadie",
-        message: "No queda ningún límite de gasto activo.",
-        evidence: [diff("Sin límites de gasto después del cambio")],
+        capability,
+        before: input.before.spendingLimits.length === 0 ? nobody : t(`${input.before.spendingLimits.length} límites`, `${input.before.spendingLimits.length} limits`),
+        after: nobody,
+        message: t("No queda ningún límite de gasto activo.", "No spending limit remains active."),
+        evidence: [diff(t("Sin límites de gasto después del cambio", "No spending limits after the change"))],
       },
     ];
   }
@@ -262,41 +298,44 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
     const isNew = !beforeAddrs.has(limit.address);
     const evidence: Evidence[] = [];
     if (isNew) evidence.push(decoded(`AddSpendingLimit ${shortAddress(limit.address)}`));
-    evidence.push(diff(describeLimit(limit, input.tokens)));
+    evidence.push(diff(describeLimit(limit, input.tokens, locale)));
     const base = {
       ruleId: "spending_limits",
       subject: limit.address,
-      capability: "Gastar sin propuesta (límites de gasto)",
-      before: isNew ? "Nadie con este límite" : describeLimit(limit, input.tokens),
-      after: describeLimit(limit, input.tokens),
+      capability,
+      before: isNew ? t("Nadie con este límite", "Nobody with this limit") : describeLimit(limit, input.tokens, locale),
+      after: describeLimit(limit, input.tokens, locale),
       evidence,
     };
 
     const problems: string[] = [];
     if (rules.requireDestinationAllowlist && limit.destinations.length === 0) {
-      problems.push("permite pagar a cualquier destino y tu política exige destinos aprobados");
+      problems.push(t("permite pagar a cualquier destino y tu política exige destinos aprobados", "allows paying any destination and your policy requires approved destinations"));
     }
     const unapproved = limit.destinations.filter((d) => !rules.allowedDestinations.includes(d));
     if (unapproved.length > 0) {
-      problems.push(`incluye ${unapproved.length} ${unapproved.length === 1 ? "destino no aprobado" : "destinos no aprobados"}`);
+      problems.push(t(
+        `incluye ${unapproved.length} ${unapproved.length === 1 ? "destino no aprobado" : "destinos no aprobados"}`,
+        `includes ${unapproved.length} unapproved ${unapproved.length === 1 ? "destination" : "destinations"}`,
+      ));
     }
     const max = rules.maxAmountByMint[limit.mint];
     if (max !== undefined && availableNow(limit) > BigInt(max)) {
       const token = input.tokens[limit.mint];
-      const maxStr = token ? formatAmount(max, token.decimals, token.symbol) : max;
-      problems.push(`supera el máximo de ${maxStr} por periodo`);
+      const maxStr = token ? formatAmount(max, token.decimals, token.symbol, locale) : max;
+      problems.push(t(`supera el máximo de ${maxStr} por periodo`, `exceeds the maximum of ${maxStr} per period`));
     }
 
     if (problems.length > 0) {
-      findings.push({ ...base, status: "violation", message: `Este límite ${problems.join("; ")}.` });
+      findings.push({ ...base, status: "violation", message: t(`Este límite ${problems.join("; ")}.`, `This limit ${problems.join("; ")}.`) });
     } else if (max === undefined) {
       findings.push({
         ...base,
         status: "review",
-        message: "Tu política no fija un monto máximo para este token. Define una regla antes de aprobar.",
+        message: t("Tu política no fija un monto máximo para este token. Define una regla antes de aprobar.", "Your policy sets no maximum amount for this token. Define a rule before approving."),
       });
     } else {
-      findings.push({ ...base, status: "pass", message: "El límite respeta destinos y monto por periodo de tu política." });
+      findings.push({ ...base, status: "pass", message: t("El límite respeta destinos y monto por periodo de tu política.", "The limit respects your policy on destinations and amount per period.") });
     }
   }
   findings.push(...spendingTotalFindings(input, after));
@@ -310,6 +349,8 @@ function spendingLimitFindings(input: EvaluationInput, after: MultisigSnapshot):
  */
 function spendingTotalFindings(input: EvaluationInput, after: MultisigSnapshot): Finding[] {
   const rules = input.policy.rules.spendingLimits;
+  const { locale } = input;
+  const t = translator(locale);
   const sum = (list: SpendingLimitSnapshot[], of: (l: SpendingLimitSnapshot) => bigint) =>
     list.reduce((total, l) => total + of(l), 0n);
   const findings: Finding[] = [];
@@ -323,77 +364,83 @@ function spendingTotalFindings(input: EvaluationInput, after: MultisigSnapshot):
 
     const token = input.tokens[mint];
     const amount = (raw: bigint | string) =>
-      token ? formatAmount(String(raw), token.decimals, token.symbol) : `${raw} unidades de ${shortAddress(mint)}`;
+      token ? formatAmount(String(raw), token.decimals, token.symbol, locale) : t(`${raw} unidades de ${shortAddress(mint)}`, `${raw} units of ${shortAddress(mint)}`);
 
     const problems: string[] = [];
     // Con un solo límite, el monto inmediato ya lo compara su propio hallazgo.
     if (max !== undefined && limits.length > 1 && now > BigInt(max)) {
-      problems.push(`mover ${amount(now)} sin propuesta; tu política fija un máximo de ${amount(max)}`);
+      problems.push(t(`mover ${amount(now)} sin propuesta; tu política fija un máximo de ${amount(max)}`, `moving ${amount(now)} without a proposal; your policy sets a maximum of ${amount(max)}`));
     }
     if (max30d !== undefined && in30d > BigInt(max30d)) {
-      problems.push(`mover ${amount(in30d)} en 30 días; tu política fija un máximo de ${amount(max30d)}`);
+      problems.push(t(`mover ${amount(in30d)} en 30 días; tu política fija un máximo de ${amount(max30d)}`, `moving ${amount(in30d)} in 30 days; your policy sets a maximum of ${amount(max30d)}`));
     }
     if (problems.length === 0) continue;
 
     const earlier = input.before.spendingLimits.filter((l) => l.mint === mint);
     const exposure = (list: SpendingLimitSnapshot[]) =>
-      `${amount(sum(list, availableNow))} ahora, ${amount(sum(list, availableIn30Days))} en 30 días`;
-    const subject = limits.length === 1 ? "Este límite permite" : `Sumados, los ${limits.length} límites de este token permiten`;
+      t(`${amount(sum(list, availableNow))} ahora, ${amount(sum(list, availableIn30Days))} en 30 días`, `${amount(sum(list, availableNow))} now, ${amount(sum(list, availableIn30Days))} in 30 days`);
+    const subject = limits.length === 1
+      ? t("Este límite permite", "This limit allows")
+      : t(`Sumados, los ${limits.length} límites de este token permiten`, `Together, the ${limits.length} limits for this token allow`);
     findings.push({
       ruleId: "spending_limits",
       subject: mint,
       status: "violation",
-      capability: "Total que se puede gastar sin propuesta, por token",
-      before: earlier.length === 0 ? "Nada" : exposure(earlier),
+      capability: t("Total que se puede gastar sin propuesta, por token", "Total spendable without a proposal, per token"),
+      before: earlier.length === 0 ? t("Nada", "Nothing") : exposure(earlier),
       after: exposure(limits),
-      message: `${subject} ${problems.join(". También ")}.`,
-      evidence: [diff(`Límites de ${token?.symbol ?? shortAddress(mint)} (${limits.length}): ${exposure(limits)}`)],
+      message: `${subject} ${problems.join(t(". También ", ". Also "))}.`,
+      evidence: [diff(t(`Límites de ${token?.symbol ?? shortAddress(mint)} (${limits.length}): ${exposure(limits)}`, `${token?.symbol ?? shortAddress(mint)} limits (${limits.length}): ${exposure(limits)}`))],
     });
   }
   return findings;
 }
 
-function describePermissions(permissions: MemberPermissions): string {
+function describePermissions(permissions: MemberPermissions, locale?: Locale): string {
+  const t = translator(locale);
   const names = [
-    permissions.initiate && "proponer",
-    permissions.vote && "votar",
-    permissions.execute && "ejecutar",
+    permissions.initiate && t("proponer", "propose"),
+    permissions.vote && t("votar", "vote"),
+    permissions.execute && t("ejecutar", "execute"),
   ].filter(Boolean);
-  return names.length === 0 ? "ninguno" : names.join(", ");
+  return names.length === 0 ? t("ninguno", "none") : names.join(", ");
 }
 
 function membershipFinding(input: EvaluationInput, after: MultisigSnapshot): Finding | null {
+  const { locale } = input;
+  const t = translator(locale);
   const beforeSet = new Set(input.before.members.map((m) => m.address));
   const afterSet = new Set(after.members.map((m) => m.address));
   const added = after.members.filter((m) => !beforeSet.has(m.address));
   const removed = input.before.members.filter((m) => !afterSet.has(m.address));
-  const previous = new Map(input.before.members.map((m) => [m.address, describePermissions(m.permissions)]));
+  const previous = new Map(input.before.members.map((m) => [m.address, describePermissions(m.permissions, locale)]));
   const changed = after.members.filter((m) => {
     const was = previous.get(m.address);
-    return was !== undefined && was !== describePermissions(m.permissions);
+    return was !== undefined && was !== describePermissions(m.permissions, locale);
   });
   if (added.length === 0 && removed.length === 0 && changed.length === 0) return null;
   const changes = changed.map(
-    (m) => `${shortAddress(m.address)}: ${previous.get(m.address)} → ${describePermissions(m.permissions)}`,
+    (m) => `${shortAddress(m.address)}: ${previous.get(m.address)} → ${describePermissions(m.permissions, locale)}`,
   );
   const parts: string[] = [];
-  if (added.length) parts.push(`entran ${added.map((m) => shortAddress(m.address)).join(", ")}`);
-  if (removed.length) parts.push(`salen ${removed.map((m) => shortAddress(m.address)).join(", ")}`);
-  if (changes.length) parts.push(`cambian permisos de ${changes.join("; ")}`);
+  const addresses = (list: typeof added) => list.map((m) => shortAddress(m.address)).join(", ");
+  if (added.length) parts.push(t(`entran ${addresses(added)}`, `joining: ${addresses(added)}`));
+  if (removed.length) parts.push(t(`salen ${addresses(removed)}`, `leaving: ${addresses(removed)}`));
+  if (changes.length) parts.push(t(`cambian permisos de ${changes.join("; ")}`, `permissions change for ${changes.join("; ")}`));
   return {
     ruleId: "member_changes",
     status: "review",
-    capability: changed.length > 0 ? "Quién puede proponer, votar y ejecutar" : "Quién vota en el multisig",
-    before: `${input.before.members.length} miembros`,
-    after: `${after.members.length} miembros: ${parts.join("; ")}`,
+    capability: changed.length > 0 ? t("Quién puede proponer, votar y ejecutar", "Who can propose, vote and execute") : t("Quién vota en el multisig", "Who votes in the multisig"),
+    before: t(`${input.before.members.length} miembros`, `${input.before.members.length} members`),
+    after: t(`${after.members.length} miembros: ${parts.join("; ")}`, `${after.members.length} members: ${parts.join("; ")}`),
     message:
       added.length === 0 && removed.length === 0
-        ? "Cambian los permisos de un miembro y tu política aún no tiene una regla sobre eso."
-        : "Cambian los votantes y tu política aún no tiene una regla sobre quién puede entrar.",
+        ? t("Cambian los permisos de un miembro y tu política aún no tiene una regla sobre eso.", "A member's permissions change and your policy has no rule about that yet.")
+        : t("Cambian los votantes y tu política aún no tiene una regla sobre quién puede entrar.", "The voters change and your policy has no rule yet about who can join."),
     evidence: [
       ...added.map((m) => decoded(`AddMember ${shortAddress(m.address)}`)),
       ...removed.map((m) => decoded(`RemoveMember ${shortAddress(m.address)}`)),
-      ...changes.map((c) => diff(`Permisos de ${c}`)),
+      ...changes.map((c) => diff(t(`Permisos de ${c}`, `Permissions of ${c}`))),
     ],
   };
 }
@@ -405,28 +452,31 @@ export function aggregateVerdict(findings: Finding[]): Verdict {
   return "PASS";
 }
 
-function summarize(verdict: Verdict, findings: Finding[], vault: boolean): string {
+function summarize(verdict: Verdict, findings: Finding[], vault: boolean, locale?: Locale): string {
+  const t = translator(locale);
   const count = (s: Finding["status"]) => findings.filter((f) => f.status === s).length;
   switch (verdict) {
     case "POLICY_VIOLATION": {
       // Reglas distintas, no hallazgos: cuatro límites sin allowlist son una regla.
       const n = new Set(findings.filter((f) => f.status === "violation").map((f) => f.ruleId)).size;
-      return `Incumple ${n} ${n === 1 ? "regla" : "reglas"} de tu política.`;
+      return t(`Incumple ${n} ${n === 1 ? "regla" : "reglas"} de tu política.`, `Breaks ${n} ${n === 1 ? "rule" : "rules"} in your policy.`);
     }
     case "INCONCLUSIVE":
-      return "No pudimos completar todas las comprobaciones necesarias.";
+      return t("No pudimos completar todas las comprobaciones necesarias.", "We could not complete all the required checks.");
     case "REVIEW_REQUIRED": {
       const n = count("review");
-      if (vault) return n === 1 ? "Hay 1 punto que una persona debe revisar." : `Hay ${n} puntos que una persona debe revisar.`;
-      return `Hay ${n} ${n === 1 ? "capacidad" : "capacidades"} sin regla en tu política.`;
+      if (vault) return n === 1 ? t("Hay 1 punto que una persona debe revisar.", "A person needs to review 1 item.") : t(`Hay ${n} puntos que una persona debe revisar.`, `A person needs to review ${n} items.`);
+      return t(`Hay ${n} ${n === 1 ? "capacidad" : "capacidades"} sin regla en tu política.`, `${n} ${n === 1 ? "capability has" : "capabilities have"} no rule in your policy.`);
     }
     case "PASS":
-      return "Cumple todas las comprobaciones solicitadas y soportadas.";
+      return t("Cumple todas las comprobaciones solicitadas y soportadas.", "Passes all requested and supported checks.");
   }
 }
 
 /** Motor determinista: misma entrada, mismo informe. Sin IA en la decisión. */
 export function evaluate(input: EvaluationInput): VerificationReport {
+  const { locale } = input;
+  const t = translator(locale);
   const { after, unsupported } = applyConfigActions(input.before, input.actions);
 
   const findings: Finding[] = [
@@ -438,7 +488,7 @@ export function evaluate(input: EvaluationInput): VerificationReport {
   const members = membershipFinding(input, after);
   if (members) findings.push(members);
   if (input.vault) {
-    findings.push(...vaultFindings(input.vault, input.policy.rules.vaultTransactions, input.tokens));
+    findings.push(...vaultFindings(input.vault, input.policy.rules.vaultTransactions, input.tokens, locale));
     unsupported.push(...input.vault.instructions.flatMap((i) => (i.kind === "Unsupported" ? [i.description] : [])));
   }
 
@@ -446,10 +496,10 @@ export function evaluate(input: EvaluationInput): VerificationReport {
     findings.push({
       ruleId: "spending_limits",
       status: "inconclusive",
-      capability: "Gastar sin propuesta (límites de gasto)",
-      before: "Desconocido",
-      after: "Desconocido",
-      message: "No pudimos leer los límites de gasto que ya existen. Repite la verificación con otro RPC.",
+      capability: t("Gastar sin propuesta (límites de gasto)", "Spend without a proposal (spending limits)"),
+      before: t("Desconocido", "Unknown"),
+      after: t("Desconocido", "Unknown"),
+      message: t("No pudimos leer los límites de gasto que ya existen. Repite la verificación con otro RPC.", "We could not read the existing spending limits. Run the check again with another RPC."),
       evidence: [],
     });
   }
@@ -458,10 +508,10 @@ export function evaluate(input: EvaluationInput): VerificationReport {
     findings.push({
       ruleId: "unsupported_instruction",
       status: "inconclusive",
-      capability: "Instrucción no interpretada",
+      capability: t("Instrucción no interpretada", "Instruction not interpreted"),
       before: "—",
       after: "—",
-      message: `No sabemos interpretar esta instrucción: ${description}. Sin ella no podemos concluir.`,
+      message: t(`No sabemos interpretar esta instrucción: ${description}. Sin ella no podemos concluir.`, `We cannot interpret this instruction: ${description}. Without it we cannot conclude.`),
       evidence: [],
     });
   }
@@ -469,10 +519,10 @@ export function evaluate(input: EvaluationInput): VerificationReport {
     findings.push({
       ruleId: "state_consistency",
       status: "inconclusive",
-      capability: "Estado leído",
+      capability: t("Estado leído", "State read"),
       before: "—",
       after: "—",
-      message: "Las cuentas se leyeron en contextos distintos. Repite la verificación.",
+      message: t("Las cuentas se leyeron en contextos distintos. Repite la verificación.", "The accounts were read in different contexts. Run the check again."),
       evidence: [],
     });
   }
@@ -495,28 +545,32 @@ export function evaluate(input: EvaluationInput): VerificationReport {
     }
     if (discarded > 0) {
       simLimitations.push(
-        `${discarded} ${discarded === 1 ? "operación simulada se descartó" : "operaciones simuladas se descartaron"} porque su rechazo no tiene una causa identificada.`,
+        t(
+          `${discarded} ${discarded === 1 ? "operación simulada se descartó" : "operaciones simuladas se descartaron"} porque su rechazo no tiene una causa identificada.`,
+          `${discarded} simulated ${discarded === 1 ? "operation was" : "operations were"} discarded because the rejection has no identified cause.`,
+        ),
       );
     }
     const execution = (sim.evidenceByRule["state_consistency"] ?? [])[0];
     if (execution?.outcome === "rejected") {
-      simLimitations.push(`La propuesta no pudo ejecutarse en el fork (${execution.rejectionCause ?? "causa sin identificar"}).`);
+      const cause = execution.rejectionCause ?? t("causa sin identificar", "unidentified cause");
+      simLimitations.push(t(`La propuesta no pudo ejecutarse en el fork (${cause}).`, `The proposal could not be executed on the fork (${cause}).`));
     }
     // La predicción y lo observado en el fork deben coincidir; si no, no concluimos.
     if (sim.executedHere) {
       const o = sim.observedAfter;
       const mismatches: string[] = [];
-      if (o.threshold !== after.threshold) mismatches.push(`umbral ${after.threshold} previsto, ${o.threshold} observado`);
-      if (o.timeLockSeconds !== after.timeLockSeconds) mismatches.push(`demora ${after.timeLockSeconds} s prevista, ${o.timeLockSeconds} s observada`);
-      if (o.voters !== voters(after)) mismatches.push(`${voters(after)} votantes previstos, ${o.voters} observados`);
+      if (o.threshold !== after.threshold) mismatches.push(t(`umbral ${after.threshold} previsto, ${o.threshold} observado`, `threshold ${after.threshold} expected, ${o.threshold} observed`));
+      if (o.timeLockSeconds !== after.timeLockSeconds) mismatches.push(t(`demora ${after.timeLockSeconds} s prevista, ${o.timeLockSeconds} s observada`, `delay ${after.timeLockSeconds} s expected, ${o.timeLockSeconds} s observed`));
+      if (o.voters !== voters(after)) mismatches.push(t(`${voters(after)} votantes previstos, ${o.voters} observados`, `${voters(after)} voters expected, ${o.voters} observed`));
       if (mismatches.length > 0) {
         findings.push({
           ruleId: "state_consistency",
           status: "inconclusive",
-          capability: "Predicción frente a simulación",
+          capability: t("Predicción frente a simulación", "Prediction versus simulation"),
           before: "—",
           after: mismatches.join("; "),
-          message: "La simulación no coincide con el estado que calculamos. No concluimos hasta entender la diferencia.",
+          message: t("La simulación no coincide con el estado que calculamos. No concluimos hasta entender la diferencia.", "The simulation does not match the state we computed. We do not conclude until the difference is understood."),
           evidence: execution ? [execution] : [],
         });
       }
@@ -534,15 +588,15 @@ export function evaluate(input: EvaluationInput): VerificationReport {
     unsupported,
     limitations: [
       hasSimulation
-        ? "Las operaciones simuladas usan firmantes hipotéticos: prueban la capacidad, no que los titulares hayan aprobado."
-        : "Conclusiones obtenidas al decodificar la propuesta y calcular el estado resultante. Aún no se ejecutaron operaciones simuladas.",
+        ? t("Las operaciones simuladas usan firmantes hipotéticos: prueban la capacidad, no que los titulares hayan aprobado.", "Simulated operations use hypothetical signers: they prove the capability, not that the key holders approved.")
+        : t("Conclusiones obtenidas al decodificar la propuesta y calcular el estado resultante. Aún no se ejecutaron operaciones simuladas.", "Conclusions come from decoding the proposal and computing the resulting state. No operations have been simulated yet."),
       ...(input.vault
         ? [
-            "En la transacción de bóveda interpreta transferencias de SOL y tokens, delegaciones, cambios de autoridad, cierres de cuentas y actualizaciones de programas. Cualquier otro programa queda sin concluir.",
-            "Lee las instrucciones, no las ejecuta: no ve lo que un programa hace por dentro.",
-            "No puede saber si la transacción que firme cada miembro usa un durable nonce: compruébenlo en la wallet al firmar.",
+            t("En la transacción de bóveda interpreta transferencias de SOL y tokens, delegaciones, cambios de autoridad, cierres de cuentas y actualizaciones de programas. Cualquier otro programa queda sin concluir.", "In vault transactions it interprets SOL and token transfers, delegations, authority changes, account closures and program upgrades. Any other program is left inconclusive."),
+            t("Lee las instrucciones, no las ejecuta: no ve lo que un programa hace por dentro.", "It reads the instructions, it does not run them: it cannot see what a program does internally."),
+            t("No puede saber si la transacción que firme cada miembro usa un durable nonce: compruébenlo en la wallet al firmar.", "It cannot know whether the transaction each member signs uses a durable nonce: check it in the wallet when signing."),
           ]
-        : ["Solo cubre la configuración de Squads v4 y sus límites de gasto. No interpreta programas externos."]),
+        : [t("Solo cubre la configuración de Squads v4 y sus límites de gasto. No interpreta programas externos.", "Covers only Squads v4 settings and their spending limits. It does not interpret external programs.")]),
       ...(input.extraLimitations ?? []),
       ...simLimitations,
     ],
@@ -555,7 +609,7 @@ export function evaluate(input: EvaluationInput): VerificationReport {
     engineVersion: ENGINE_VERSION,
     stateCapture: input.stateCapture,
     verdict,
-    summary: summarize(verdict, findings, !!input.vault),
+    summary: summarize(verdict, findings, !!input.vault, locale),
     findings,
     coverage,
     scenario: input.scenario,

@@ -20,10 +20,12 @@ export async function simulateInSandbox(params: {
   cluster: Extract<Cluster, "devnet" | "mainnet-beta">;
   multisig: string;
   transactionIndex: string;
+  locale?: "es" | "en";
 }): Promise<SimulationResult> {
+  const t = (es: string, en: string) => (params.locale === "en" ? en : es);
   // Validación estricta: estos valores llegan como argumentos al shell del sandbox.
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(params.multisig)) throw new SimulationError("Dirección inválida.");
-  if (!/^\d{1,19}$/.test(params.transactionIndex)) throw new SimulationError("Índice inválido.");
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(params.multisig)) throw new SimulationError(t("Dirección inválida.", "Invalid address."));
+  if (!/^\d{1,19}$/.test(params.transactionIndex)) throw new SimulationError(t("Índice inválido.", "Invalid index."));
   const network = params.cluster === "mainnet-beta" ? "mainnet" : "devnet";
 
   const sandbox = await Sandbox.fork({ sourceSandbox: BASE_SANDBOX, persistent: false, timeout: 4 * 60_000 });
@@ -40,16 +42,16 @@ export async function simulateInSandbox(params: {
     const stdout = await cmd.stdout();
     if (cmd.exitCode !== 0) {
       const stderr = (await cmd.stderr()).split("\n").filter(Boolean).slice(-2).join(" | ");
-      throw new SimulationError(`El simulador terminó con código ${cmd.exitCode}: ${stderr.slice(0, 300)}`);
+      throw new SimulationError(`${t("El simulador terminó con código", "The simulator exited with code")} ${cmd.exitCode}: ${stderr.slice(0, 300)}`);
     }
     let raw: unknown;
     try {
       raw = JSON.parse(stdout);
     } catch {
-      throw new SimulationError("El simulador no devolvió JSON válido.");
+      throw new SimulationError(t("El simulador no devolvió JSON válido.", "The simulator did not return valid JSON."));
     }
     const parsed = SimulationResultSchema.safeParse(raw);
-    if (!parsed.success) throw new SimulationError("La salida del simulador no cumple el contrato.");
+    if (!parsed.success) throw new SimulationError(t("La salida del simulador no cumple el contrato.", "The simulator output does not match the contract."));
     return parsed.data;
   } finally {
     await sandbox.stop().catch(() => undefined);

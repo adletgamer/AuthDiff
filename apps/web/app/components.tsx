@@ -1,5 +1,9 @@
 import Link from "next/link";
-import type { FindingStatus, Verdict } from "@authdiff/domain";
+import { Suspense } from "react";
+import type { FindingStatus, Locale, Verdict } from "@authdiff/domain";
+import { translator } from "@authdiff/verification";
+import { getTranslator } from "@/lib/i18n";
+import { LanguageSwitch } from "./language-switch";
 
 /** Símbolo: dos estados superpuestos. Trazos gruesos para leerse a 16–24 px. */
 export function Logo({ size = 28, mono = false }: { size?: number; mono?: boolean }) {
@@ -12,7 +16,8 @@ export function Logo({ size = 28, mono = false }: { size?: number; mono?: boolea
   );
 }
 
-export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verificar" | "guard" | "cuantico" }) {
+export async function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verificar" | "guard" | "cuantico" }) {
+  const { locale, t } = await getTranslator();
   return (
     <header className="cabecera">
       <div className="contenedor cabecera-fila">
@@ -20,32 +25,49 @@ export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verif
           <Logo />
           AuthDiff
         </Link>
-        <nav className="nav" aria-label="Principal">
-          <Link href="/verificar" aria-current={actual === "verificar" ? "page" : undefined}>Verificar</Link>
-          <Link href="/" aria-current={actual === "propuestas" ? "page" : undefined}>Demostración</Link>
-          <Link href="/cuantico" aria-current={actual === "cuantico" ? "page" : undefined}>Cuántico</Link>
-          <Link href="/agentes" aria-current={actual === "agentes" ? "page" : undefined}>Agentes</Link>
-          <Link href="/guard" aria-current={actual === "guard" ? "page" : undefined}>Guard on-chain</Link>
+        <nav className="nav" aria-label={t("Principal", "Main")}>
+          <Link href="/verificar" aria-current={actual === "verificar" ? "page" : undefined}>{t("Verificar", "Verify")}</Link>
+          <Link href="/" aria-current={actual === "propuestas" ? "page" : undefined}>{t("Demostración", "Demo")}</Link>
+          <Link href="/cuantico" aria-current={actual === "cuantico" ? "page" : undefined}>{t("Cuántico", "Quantum")}</Link>
+          <Link href="/agentes" aria-current={actual === "agentes" ? "page" : undefined}>{t("Agentes", "Agents")}</Link>
+          <Link href="/guard" aria-current={actual === "guard" ? "page" : undefined}>{t("Guard on-chain", "On-chain guard")}</Link>
         </nav>
-        <span className="red">Squads v4 en devnet y mainnet</span>
+        <span className="red">{t("Squads v4 en devnet y mainnet", "Squads v4 on devnet and mainnet")}</span>
+        <Suspense fallback={null}>
+          <LanguageSwitch locale={locale} />
+        </Suspense>
       </div>
     </header>
   );
 }
 
-export const VERDICT_LABEL: Record<Verdict, string> = {
-  PASS: "Cumple las comprobaciones",
-  POLICY_VIOLATION: "Incumple la política",
-  REVIEW_REQUIRED: "Requiere revisión",
-  INCONCLUSIVE: "No concluyente",
-};
+export function verdictLabel(verdict: Verdict, locale: Locale): string {
+  const t = translator(locale);
+  switch (verdict) {
+    case "PASS":
+      return t("Cumple las comprobaciones", "Passes the checks");
+    case "POLICY_VIOLATION":
+      return t("Incumple la política", "Breaks the policy");
+    case "REVIEW_REQUIRED":
+      return t("Requiere revisión", "Needs review");
+    case "INCONCLUSIVE":
+      return t("No concluyente", "Inconclusive");
+  }
+}
 
-const STATUS_LABEL: Record<FindingStatus, string> = {
-  pass: "Cumple",
-  violation: "Incumple",
-  review: "Revisar",
-  inconclusive: "No concluyente",
-};
+function statusLabel(status: FindingStatus, locale: Locale): string {
+  const t = translator(locale);
+  switch (status) {
+    case "pass":
+      return t("Cumple", "Passes");
+    case "violation":
+      return t("Incumple", "Breaks");
+    case "review":
+      return t("Revisar", "Review");
+    case "inconclusive":
+      return t("No concluyente", "Inconclusive");
+  }
+}
 
 export function Glyph({ kind, size }: { kind: FindingStatus; size: number }) {
   const common = { width: size, height: size, viewBox: "0 0 20 20", "aria-hidden": true as const };
@@ -73,20 +95,20 @@ export function VerdictGlyph({ verdict, size = 30 }: { verdict: Verdict; size?: 
   return <Glyph kind={VERDICT_GLYPH[verdict]} size={size} />;
 }
 
-export function Estado({ status }: { status: FindingStatus }) {
+export function Estado({ status, locale }: { status: FindingStatus; locale: Locale }) {
   return (
     <span className={`estado estado-${status}`}>
       <Glyph kind={status} size={18} />
-      {STATUS_LABEL[status]}
+      {statusLabel(status, locale)}
     </span>
   );
 }
 
-export function EtiquetaVeredicto({ verdict }: { verdict: Verdict }) {
+export function EtiquetaVeredicto({ verdict, locale }: { verdict: Verdict; locale: Locale }) {
   return (
     <span className={`estado estado-${VERDICT_GLYPH[verdict]}`}>
       <Glyph kind={VERDICT_GLYPH[verdict]} size={18} />
-      {VERDICT_LABEL[verdict]}
+      {verdictLabel(verdict, locale)}
     </span>
   );
 }

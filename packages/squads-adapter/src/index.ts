@@ -15,6 +15,7 @@ import type {
   SpendingPeriod,
   StateCapture,
   VaultPayload,
+  Locale,
 } from "@authdiff/domain";
 import { accountsToRead, decodeVaultInstructions, parseTokenAccount, resolveAccountKeys, type TokenAccountInfo } from "./vault.ts";
 
@@ -148,16 +149,17 @@ export class UnsupportedTransactionError extends Error {}
 type TransactionKind = "config" | "vault";
 
 /** Tipo de transacción según su discriminador. Los lotes (batch) aún no se cubren. */
-export function transactionKind(owner: Address, data: Uint8Array): TransactionKind {
+export function transactionKind(owner: Address, data: Uint8Array, locale: Locale = "es"): TransactionKind {
+  const t = (es: string, en: string) => (locale === "en" ? en : es);
   const is = (d: number[]) => Buffer.from(d).equals(Buffer.from(data.subarray(0, 8)));
   if (owner === SQUADS_V4_PROGRAM_ID) {
     if (is(sq.accounts.configTransactionDiscriminator)) return "config";
     if (is(sq.accounts.vaultTransactionDiscriminator)) return "vault";
     if (is(sq.accounts.batchDiscriminator)) {
-      throw new UnsupportedTransactionError("Es un lote (batch) de transacciones: AuthDiff todavía no lo cubre");
+      throw new UnsupportedTransactionError(t("Es un lote (batch) de transacciones: AuthDiff todavía no lo cubre", "This is a batch of transactions: AuthDiff does not cover it yet"));
     }
   }
-  throw new UnsupportedTransactionError("La cuenta no es una transacción de configuración ni de bóveda de Squads v4");
+  throw new UnsupportedTransactionError(t("La cuenta no es una transacción de configuración ni de bóveda de Squads v4", "The account is not a Squads v4 config or vault transaction"));
 }
 
 /**
@@ -169,6 +171,7 @@ export async function readVaultPayload(
   conn: Connection,
   multisigPda: PublicKey,
   txInfo: AccountInfo<Buffer>,
+  locale: Locale = "es",
 ): Promise<{ vault: VaultPayload; read: [PublicKey, AccountInfo<Buffer> | null][] }> {
   const tx = sq.accounts.VaultTransaction.fromAccountInfo(txInfo)[0];
   const vaultPda = sq.getVaultPda({ multisigPda, index: tx.vaultIndex })[0].toBase58();
@@ -195,7 +198,7 @@ export async function readVaultPayload(
     vault: {
       vaultIndex: tx.vaultIndex,
       vault: vaultPda,
-      instructions: decodeVaultInstructions(vaultPda, keys, tx.message.instructions, tokenAccounts),
+      instructions: decodeVaultInstructions(vaultPda, keys, tx.message.instructions, tokenAccounts, locale),
     },
     read,
   };
@@ -205,7 +208,8 @@ export async function readVaultPayload(
  * Lee en una sola llamada getMultipleAccounts el multisig, la transacción y la
  * propuesta, así comparten el mismo contexto de lectura.
  */
-export async function captureProposal(conn: Connection, ref: ProposalRef): Promise<CapturedProposal> {
+export async function captureProposal(conn: Connection, ref: ProposalRef, locale: Locale = "es"): Promise<CapturedProposal> {
+  const t = (es: string, en: string) => (locale === "en" ? en : es);
   const multisigPda = new PublicKey(ref.multisig);
   const index = BigInt(ref.transactionIndex);
   const [txPda] = sq.getTransactionPda({ multisigPda, index });
@@ -213,17 +217,17 @@ export async function captureProposal(conn: Connection, ref: ProposalRef): Promi
 
   const res = await conn.getMultipleAccountsInfoAndContext([multisigPda, txPda, proposalPda], "confirmed");
   const [msInfo, txInfo, propInfo] = res.value;
-  if (!msInfo) throw new ProposalNotFoundError(`No existe el multisig ${ref.multisig}`);
-  if (!txInfo) throw new ProposalNotFoundError(`No existe la transacción ${ref.transactionIndex}`);
+  if (!msInfo) throw new ProposalNotFoundError(t(`No existe el multisig ${ref.multisig}`, `Multisig ${ref.multisig} does not exist`));
+  if (!txInfo) throw new ProposalNotFoundError(t(`No existe la transacción ${ref.transactionIndex}`, `Transaction ${ref.transactionIndex} does not exist`));
 
   const ms = sq.accounts.Multisig.fromAccountInfo(msInfo)[0];
   let actions: ConfigAction[] = [];
   let vault: VaultPayload | undefined;
   let vaultRead: [PublicKey, AccountInfo<Buffer> | null][] = [];
-  if (transactionKind(txInfo.owner.toBase58(), txInfo.data) === "config") {
+  if (transactionKind(txInfo.owner.toBase58(), txInfo.data, locale) === "config") {
     actions = mapConfigActions(ref.multisig, sq.accounts.ConfigTransaction.fromAccountInfo(txInfo)[0].actions);
   } else {
-    ({ vault, read: vaultRead } = await readVaultPayload(conn, multisigPda, txInfo));
+    ({ vault, read: vaultRead } = await readVaultPayload(conn, multisigPda, txInfo, locale));
   }
   const proposalStatus = propInfo ? sq.accounts.Proposal.fromAccountInfo(propInfo)[0].status.__kind : "None";
 
@@ -284,13 +288,14 @@ export const AUTHDIFF_GUARD_PROGRAM_ID =
 
 export class NotASquadsMultisigError extends Error {}
 
-export async function captureMultisig(conn: Connection, address: Address) {
+export async function captureMultisig(conn: Connection, address: Address, locale: Locale = "es") {
+  const t = (es: string, en: string) => (locale === "en" ? en : es);
   const pda = new PublicKey(address);
   const { context, value } = await conn.getAccountInfoAndContext(pda, "confirmed");
-  if (!value) throw new ProposalNotFoundError(`No existe el multisig ${address}`);
+  if (!value) throw new ProposalNotFoundError(t(`No existe el multisig ${address}`, `Multisig ${address} does not exist`));
   const discriminator = Buffer.from(sq.accounts.multisigDiscriminator);
   if (value.owner.toBase58() !== SQUADS_V4_PROGRAM_ID || !value.data.subarray(0, 8).equals(discriminator)) {
-    throw new NotASquadsMultisigError(`${address} no es un multisig de Squads v4`);
+    throw new NotASquadsMultisigError(t(`${address} no es un multisig de Squads v4`, `${address} is not a Squads v4 multisig`));
   }
   const acc = sq.accounts.Multisig.fromAccountInfo(value)[0];
   let limits: SpendingLimitSnapshot[] = [];
@@ -382,24 +387,26 @@ export function buildRejectMessage(params: {
 export async function prepareReject(
   conn: Connection,
   params: { multisig: Address; transactionIndex: string; member: Address; memo?: string },
+  locale: Locale = "es",
 ): Promise<{ transaction: string; lastValidBlockHeight: number }> {
+  const t = (es: string, en: string) => (locale === "en" ? en : es);
   const msPk = new PublicKey(params.multisig);
   const memberPk = new PublicKey(params.member);
   const [proposalPda] = sq.getProposalPda({ multisigPda: msPk, transactionIndex: BigInt(params.transactionIndex) });
   const [msInfo, propInfo] = await conn.getMultipleAccountsInfo([msPk, proposalPda]);
-  if (!msInfo) throw new RejectNotAllowedError("El multisig no existe en esta red.");
-  if (!propInfo) throw new RejectNotAllowedError("La propuesta no existe: no hay nada que rechazar.");
+  if (!msInfo) throw new RejectNotAllowedError(t("El multisig no existe en esta red.", "The multisig does not exist on this network."));
+  if (!propInfo) throw new RejectNotAllowedError(t("La propuesta no existe: no hay nada que rechazar.", "The proposal does not exist: there is nothing to reject."));
   const [ms] = sq.accounts.Multisig.fromAccountInfo(msInfo);
   const [proposal] = sq.accounts.Proposal.fromAccountInfo(propInfo);
   if (proposal.status.__kind !== "Active") {
-    throw new RejectNotAllowedError(`La propuesta está en estado ${proposal.status.__kind}; solo se puede rechazar una propuesta activa.`);
+    throw new RejectNotAllowedError(t(`La propuesta está en estado ${proposal.status.__kind}; solo se puede rechazar una propuesta activa.`, `The proposal is ${proposal.status.__kind}; only an active proposal can be rejected.`));
   }
   const member = ms.members.find((m) => m.key.equals(memberPk));
   if (!member || !permissionsFromMask(member.permissions.mask).vote) {
-    throw new RejectNotAllowedError("Esta wallet no es un miembro con permiso de voto en el multisig.");
+    throw new RejectNotAllowedError(t("Esta wallet no es un miembro con permiso de voto en el multisig.", "This wallet is not a member with voting rights in the multisig."));
   }
   if (proposal.rejected.some((k) => k.equals(memberPk))) {
-    throw new RejectNotAllowedError("Esta wallet ya rechazó la propuesta.");
+    throw new RejectNotAllowedError(t("Esta wallet ya rechazó la propuesta.", "This wallet has already rejected the proposal."));
   }
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
   const tx = buildRejectMessage({ ...params, recentBlockhash: blockhash });

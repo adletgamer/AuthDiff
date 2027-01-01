@@ -1,15 +1,23 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
+import { getTranslator } from "@/lib/i18n";
 
-export const metadata: Metadata = {
-  title: "AuthDiff",
-  description: "Antes de firmar, mira quién podrá mover fondos, pausar o cambiar tu multisig después del cambio.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslator();
+  return {
+    title: "AuthDiff",
+    description: t(
+      "Antes de firmar, mira quién podrá mover fondos, pausar o cambiar tu multisig después del cambio.",
+      "Before you sign, see who will be able to move funds, pause or change your multisig after the change.",
+    ),
+  };
+}
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const { locale } = await getTranslator();
   return (
-    <html lang="es">
+    <html lang={locale}>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />

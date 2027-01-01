@@ -2,7 +2,7 @@
 // corresponden a ningún protocolo real. El primero está inspirado en el tipo
 // de cambio descrito en el incidente de Drift (abril de 2026), sin reproducir
 // su configuración exacta.
-import type { MultisigSnapshot, PolicyVersion, StateCapture } from "@authdiff/domain";
+import type { MultisigSnapshot, PolicyVersion, StateCapture, Locale } from "@authdiff/domain";
 import type { EvaluationInput, TokenInfo } from "./evaluate.ts";
 
 export const DEVNET_USDC = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
@@ -144,3 +144,20 @@ export const timeLockAdjustment: EvaluationInput = {
 };
 
 export const DEMO_SCENARIOS = [councilMigration, agentSpendingLimit, timeLockAdjustment];
+
+const ENGLISH_TITLES: Record<string, string> = {
+  rep_demo_council: "Rotate Security Council members and adjust the threshold",
+  rep_demo_agent: "Spending limit for the payments agent",
+  rep_demo_pass: "Set the delay to 24 hours",
+};
+
+/** Los escenarios de demostración en el idioma pedido. */
+export function demoScenarios(locale: Locale = "es"): EvaluationInput[] {
+  if (locale === "es") return DEMO_SCENARIOS;
+  return DEMO_SCENARIOS.map((s) => ({
+    ...s,
+    locale,
+    subject: { ...s.subject, title: ENGLISH_TITLES[s.reportId] ?? s.subject.title },
+    policy: { ...s.policy, name: "Security Council policy" },
+  }));
+}
