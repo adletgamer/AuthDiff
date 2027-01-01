@@ -2,9 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as sq from "@sqds/multisig";
-import { PublicKey, type AccountInfo } from "@solana/web3.js";
+import { PublicKey, type AccountInfo, type Connection } from "@solana/web3.js";
 import { evaluate, POLICY, TOKENS } from "@authdiff/verification";
-import { mapConfigActions, mapMultisig, mapSpendingLimit, permissionsFromMask, sha256, SQUADS_V4_PROGRAM_ID } from "./index.ts";
+import {
+  AUTHDIFF_GUARD_PROGRAM_ID, captureMultisig, mapConfigActions, mapMultisig, mapSpendingLimit,
+  NotASquadsMultisigError, permissionsFromMask, ProposalNotFoundError, sha256, signerKinds, SQUADS_V4_PROGRAM_ID,
+} from "./index.ts";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/surfpool-capture.json", import.meta.url), "utf8"));
 const info = (b64: string): AccountInfo<Buffer> => ({
@@ -77,4 +80,36 @@ test("el límite de gasto conserva el saldo sin gastar", () => {
   assert.equal(limit.amount, "500");
   assert.equal(limit.remainingAmount, "120");
   assert.equal(limit.period, "one_time");
+});
+
+const conn = (account: AccountInfo<Buffer> | null, limits: () => Promise<unknown[]> = async () => []) => ({
+  getAccountInfoAndContext: async () => ({ context: { slot: 7 }, value: account }),
+  getProgramAccounts: limits,
+}) as unknown as Connection;
+
+test("captura un multisig real y avisa si no puede leer los límites", async () => {
+  const ok = await captureMultisig(conn(info(fx.accounts[0].base64)), fx.multisig);
+  assert.equal(ok.snapshot.threshold, 3);
+  assert.equal(ok.slot, 7);
+  assert.equal(ok.spendingLimitsRead, true);
+  const sinLimites = await captureMultisig(
+    conn(info(fx.accounts[0].base64), async () => { throw new Error("RPC"); }), fx.multisig);
+  assert.equal(sinLimites.spendingLimitsRead, false);
+});
+
+test("rechaza cuentas que no son un multisig de Squads", async () => {
+  await assert.rejects(captureMultisig(conn(null), fx.multisig), ProposalNotFoundError);
+  await assert.rejects(captureMultisig(conn(info(fx.accounts[1].base64)), fx.multisig), NotASquadsMultisigError);
+  const ajena = { ...info(fx.accounts[0].base64), owner: PublicKey.default };
+  await assert.rejects(captureMultisig(conn(ajena), fx.multisig), NotASquadsMultisigError);
+});
+
+test("distingue llaves Ed25519, programas y el guard de ese multisig", () => {
+  const kindOf = signerKinds(fx.multisig);
+  const ms = sq.accounts.Multisig.fromAccountInfo(info(fx.accounts[0].base64))[0];
+  assert.ok(ms.members.every((m) => kindOf(m.key.toBase58()) === "ed25519"));
+  const seeds = [Buffer.from("guard"), new PublicKey(fx.multisig).toBuffer()];
+  const guard = PublicKey.findProgramAddressSync(seeds, new PublicKey(AUTHDIFF_GUARD_PROGRAM_ID))[0];
+  assert.equal(kindOf(guard.toBase58()), "authdiff_guard");
+  assert.equal(kindOf(sq.getVaultPda({ multisigPda: new PublicKey(fx.multisig), index: 0 })[0].toBase58()), "program");
 });

@@ -1,6 +1,6 @@
 # AuthDiff
 
-Antes de firmar un cambio en tu multisig de Squads, AuthDiff te muestra quién podrá mover fondos, cambiar la configuración o gastar sin propuesta **después** del cambio, y si eso respeta la política de seguridad de tu equipo. Cada conclusión trae su evidencia y sus límites.
+Antes de firmar un cambio o un pago en tu multisig de Squads, AuthDiff te muestra quién podrá mover fondos, cambiar la configuración o gastar sin propuesta **después** del cambio, y si eso respeta la política de seguridad de tu equipo. Cada conclusión trae su evidencia y sus límites.
 
 **Demo en vivo:** https://authdiff.vercel.app · Proyecto para la Dev3pack Global Hackathon (27 al 29 de noviembre de 2026), sobre Solana.
 
@@ -19,7 +19,7 @@ Para agentes, el mismo informe está en `https://authdiff.vercel.app/api/mcp` (v
 
 | Pieza | Qué hace | Dónde |
 |---|---|---|
-| Lectura de la red | Lee multisig, transacción de configuración y propuesta en una sola llamada y guarda el sha256 de cada cuenta. | `packages/squads-adapter` |
+| Lectura de la red | Lee multisig, transacción y propuesta en una sola llamada y guarda el sha256 de cada cuenta. | `packages/squads-adapter` |
 | Motor de reglas | Calcula el estado resultante y lo compara con la política. Hay 4 veredictos: PASS, POLICY_VIOLATION, REVIEW_REQUIRED e INCONCLUSIVE. Es determinista: no usa IA en la decisión. | `packages/verification` |
 | Simulación en fork | Sustituye a los miembros por llaves de prueba con los mismos permisos, ejecuta la propuesta real en Surfpool y prueba operaciones. Un rechazo sin causa identificada no cuenta como evidencia. Si el fork no coincide con la predicción, el veredicto es INCONCLUSIVE. | `apps/worker/simulate.mjs` |
 | Simulación bajo demanda | Cada verificación usa un fork efímero de Vercel Sandbox con Surfpool. La salida se valida con zod antes de llegar al motor. | `apps/web/lib/simulate-sandbox.ts` |
@@ -27,11 +27,13 @@ Para agentes, el mismo informe está en `https://authdiff.vercel.app/api/mcp` (v
 | MCP | `verify_proposal` (con `simulate` opcional), `get_report` y `get_policy`, sobre el mismo informe que la web. | `/api/mcp` |
 | API v1 | `POST /api/v1/verifications` con Idempotency-Key y `GET …/{id}/report`. | `apps/web/app/api/v1` |
 | Programa on-chain | `authdiff-guard` (Anchor). Como `config_authority`, solo deja pasar cambios de umbral y de demora que cumplen la política y que aprobaron los votantes actuales. | `programs/authdiff-guard` |
+| Pagos y autoridades | En transacciones de bóveda: destinos y máximos por propuesta, delegados, cambios de autoridad, actualizaciones de programas y cierres de cuentas. Un programa desconocido queda `INCONCLUSIVE`. | `packages/squads-adapter/src/vault.ts`, `packages/verification/src/vault.ts` |
+| Preparación cuántica | En `/cuantico`: cuántas llaves Ed25519 bastan para mover fondos, qué impide rotarlas, en qué orden hacerlo, llaves compartidas entre multisigs y un CBOM en CycloneDX 1.6. No afirma que algo sea seguro: lo que firma un programa no se puede verificar desde la dirección. | `packages/verification/src/quantum.ts` |
 | Cola persistente | `simulation_jobs` en Supabase con reclamo atómico, para un worker fuera de Vercel. | `apps/worker/poll.mjs`, `supabase/migrations` |
 
 ## Evidencia
 
-- **CI** en cada PR: typecheck de 6 paquetes, 31 tests, `next build` y `cargo check` del guard.
+- **CI** en cada PR: typecheck de 6 paquetes, 70 tests, `next build` y `cargo check` del guard.
 - **Humo de producción** tras cada despliegue y una vez al día: `scripts/smoke.sh` recorre 16 flujos reales contra devnet.
 - **Simulaciones reales** sobre devnet, guardadas en `apps/worker/fixtures/` y validadas contra el contrato en los tests.
 - **Guard probado en Surfpool**, 6 casos:
@@ -56,7 +58,8 @@ Esa variante necesita un sandbox base persistente llamado `authdiff-spikes` (o e
 
 ## Límites conocidos
 
-- Cubre la configuración de Squads v4 y sus límites de gasto. No interpreta transacciones de bóveda hacia programas externos.
+- Cubre la configuración de Squads v4, sus límites de gasto y las transacciones de bóveda con System, SPL Token, Token-2022, cuentas asociadas y el cargador de programas. No cubre lotes (batch) ni simula transacciones de bóveda: no ve lo que un programa hace por dentro.
+- No puede saber si la transacción que firma cada miembro usa un durable nonce.
 - El rechazo firmado funciona solo en devnet.
 - Las operaciones simuladas usan firmantes hipotéticos: prueban qué permite la configuración, no que los titulares hayan aprobado.
 - El programa `authdiff-guard` está probado en Surfpool; su despliegue en devnet depende de fondos en el pagador.

@@ -5,8 +5,9 @@ import { randomUUID } from "node:crypto";
 import type { Cluster, PolicyVersion, SimulationResult, VerificationReport } from "@authdiff/domain";
 import { evaluate, POLICY, TOKENS, type EvaluationInput } from "@authdiff/verification";
 import {
-  captureConfigProposal,
-  NotAConfigTransactionError,
+  captureProposal,
+  UnsupportedTransactionError,
+  NATIVE_SOL_MINT,
   readMintDecimals,
   ProposalNotFoundError,
   type CapturedProposal,
@@ -14,7 +15,7 @@ import {
 
 export type SupportedCluster = Extract<Cluster, "devnet" | "mainnet-beta">;
 
-const RPC: Record<SupportedCluster, string> = {
+export const RPC: Record<SupportedCluster, string> = {
   devnet: process.env.SOLANA_RPC_DEVNET ?? "https://api.devnet.solana.com",
   "mainnet-beta": process.env.SOLANA_RPC_MAINNET ?? "https://api.mainnet-beta.solana.com",
 };
@@ -52,13 +53,13 @@ export async function runVerification(params: {
   const conn = new Connection(RPC[params.cluster], "confirmed");
   let capture: CapturedProposal;
   try {
-    capture = await captureConfigProposal(conn, {
+    capture = await captureProposal(conn, {
       cluster: params.cluster,
       multisig: params.multisig,
       transactionIndex: params.transactionIndex,
     });
   } catch (e) {
-    if (e instanceof ProposalNotFoundError || e instanceof NotAConfigTransactionError) {
+    if (e instanceof ProposalNotFoundError || e instanceof UnsupportedTransactionError) {
       throw new VerificationInputError(e.message);
     }
     if (e instanceof Error && /Invalid public key|Non-base58/i.test(e.message)) {
@@ -78,7 +79,13 @@ export async function runVerification(params: {
   const mints = [
     ...capture.before.spendingLimits.map((l) => l.mint),
     ...capture.actions.flatMap((a) => (a.kind === "AddSpendingLimit" ? [a.spendingLimit.mint] : [])),
+    ...(capture.vault?.instructions.flatMap((i) =>
+      i.kind === "TokenTransfer" || i.kind === "TokenApprove" ? (i.mint && i.mint !== NATIVE_SOL_MINT ? [i.mint] : []) : [],
+    ) ?? []),
   ];
+  if (capture.vault) {
+    extraLimitations.push("Los dueños de las cuentas de destino se leyeron al verificar, aparte de la propuesta.");
+  }
   const tokens = { ...(await readMintDecimals(conn, mints)), ...TOKENS };
 
   const input: EvaluationInput = {
@@ -89,11 +96,14 @@ export async function runVerification(params: {
       multisig: params.multisig,
       proposal: capture.proposalAddress,
       transactionIndex: params.transactionIndex,
-      title: `Transacción de configuración ${params.transactionIndex}`,
+      title: capture.vault
+        ? `Transacción de bóveda ${params.transactionIndex} (bóveda ${capture.vault.vaultIndex})`
+        : `Transacción de configuración ${params.transactionIndex}`,
     },
     policy: params.policy ?? DEMO_POLICY,
     before: capture.before,
     actions: capture.actions,
+    ...(capture.vault ? { vault: capture.vault } : {}),
     tokens,
     stateCapture: capture.capture,
     scenario: "live",

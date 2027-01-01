@@ -48,7 +48,8 @@ async function SimulatedReport({ verification, discardHref }: { verification: Ve
 export default async function Verificar({ searchParams }: { searchParams: Promise<Search> }) {
   const search = await searchParams;
   const res = await result(search);
-  const simEnabled = sandboxSimulationEnabled();
+  // La simulación en fork solo cubre cambios de configuración.
+  const simEnabled = sandboxSimulationEnabled() && !(res?.kind === "ok" && res.verification.capture.vault);
   const wantsSim = search.sim === "1" && simEnabled;
   const base = res?.kind === "ok"
     ? `/verificar?${new URLSearchParams({ cluster: res.verification.report.subject.cluster, multisig: res.verification.report.subject.multisig, tx: res.verification.report.subject.transactionIndex })}`
@@ -61,7 +62,7 @@ export default async function Verificar({ searchParams }: { searchParams: Promis
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h1>Verificar una propuesta de Squads</h1>
           <p style={{ maxWidth: 700, color: "var(--texto-2)" }}>
-            Lee el multisig y la transacción de configuración directamente de la red, calcula qué podrá hacer cada autoridad y lo compara con la política.
+            Lee la propuesta directamente de la red, sea un cambio de configuración o una transacción de bóveda (pagos, autoridades, actualizaciones), y la compara con la política.
           </p>
         </div>
 

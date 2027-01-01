@@ -12,7 +12,7 @@ export function Logo({ size = 28, mono = false }: { size?: number; mono?: boolea
   );
 }
 
-export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verificar" | "guard" }) {
+export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verificar" | "guard" | "cuantico" }) {
   return (
     <header className="cabecera">
       <div className="contenedor cabecera-fila">
@@ -23,6 +23,7 @@ export function Cabecera({ actual }: { actual: "propuestas" | "agentes" | "verif
         <nav className="nav" aria-label="Principal">
           <Link href="/verificar" aria-current={actual === "verificar" ? "page" : undefined}>Verificar</Link>
           <Link href="/" aria-current={actual === "propuestas" ? "page" : undefined}>Demostración</Link>
+          <Link href="/cuantico" aria-current={actual === "cuantico" ? "page" : undefined}>Cuántico</Link>
           <Link href="/agentes" aria-current={actual === "agentes" ? "page" : undefined}>Agentes</Link>
           <Link href="/guard" aria-current={actual === "guard" ? "page" : undefined}>Guard on-chain</Link>
         </nav>
