@@ -31,7 +31,7 @@ Para agentes, el mismo informe está en `https://authdiff.vercel.app/api/mcp` (v
 
 ## Evidencia
 
-- **CI** en cada PR: typecheck de 6 paquetes, 24 tests, `next build` y `cargo check` del guard.
+- **CI** en cada PR: typecheck de 6 paquetes, 31 tests, `next build` y `cargo check` del guard.
 - **Humo de producción** tras cada despliegue y una vez al día: `scripts/smoke.sh` recorre 16 flujos reales contra devnet.
 - **Simulaciones reales** sobre devnet, guardadas en `apps/worker/fixtures/` y validadas contra el contrato en los tests.
 - **Guard probado en Surfpool**, 6 casos:

@@ -30,7 +30,7 @@ export const COUNCIL: MultisigSnapshot = {
 
 export const POLICY: PolicyVersion = {
   policyId: "pol_council",
-  version: 2,
+  version: 3,
   name: "Política del Security Council",
   rules: {
     minThreshold: 3,
@@ -45,6 +45,7 @@ export const POLICY: PolicyVersion = {
         "Pay3tC1pZe5xD9oNf4Mu2ThAg6Wl8Cq3Vk7Rg5pSzYb",
       ],
       maxAmountByMint: { [DEVNET_USDC]: "10000000000" },
+      maxAmount30dByMint: { [DEVNET_USDC]: "50000000000" },
     },
   },
 };

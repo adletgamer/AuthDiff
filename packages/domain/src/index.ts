@@ -39,6 +39,8 @@ export interface SpendingLimitSnapshot {
   mint: Address;
   /** Monto máximo por periodo, en unidades mínimas. */
   amount: U64String;
+  /** Saldo sin gastar del periodo actual. Ausente en un límite que aún no se ha creado. */
+  remainingAmount?: U64String;
   period: SpendingPeriod;
   /** Miembros que pueden usar el límite sin propuesta. */
   members: Address[];
@@ -75,6 +77,8 @@ export interface SpendingLimitRules {
   allowedDestinations: Address[];
   /** Monto máximo por periodo y por mint, en unidades mínimas. */
   maxAmountByMint: Record<Address, U64String>;
+  /** Monto máximo que los límites de un mint pueden mover en 30 días, en unidades mínimas. */
+  maxAmount30dByMint?: Record<Address, U64String>;
 }
 
 export interface PolicyRules {
