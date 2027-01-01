@@ -14,7 +14,11 @@ import type {
   SpendingLimitSnapshot,
   SpendingPeriod,
   StateCapture,
+  VaultPayload,
 } from "@authdiff/domain";
+import { accountsToRead, decodeVaultInstructions, parseTokenAccount, resolveAccountKeys, type TokenAccountInfo } from "./vault.ts";
+
+export * from "./vault.ts";
 
 export const SQUADS_V4_PROGRAM_ID = "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf";
 const DEFAULT_PUBKEY = PublicKey.default.toBase58();
@@ -125,25 +129,83 @@ export interface ProposalRef {
 export interface CapturedProposal {
   ref: ProposalRef;
   proposalAddress: Address;
-  configTransactionAddress: Address;
+  transactionAddress: Address;
   proposalStatus: string;
   /** false si el RPC no permitió leer los límites de gasto existentes. */
   spendingLimitsRead: boolean;
   before: MultisigSnapshot;
   actions: ConfigAction[];
+  /** Solo en transacciones de bóveda. */
+  vault?: VaultPayload;
   capture: StateCapture;
   /** Bytes crudos en base64 por dirección, para guardar como evidencia. */
   raw: Record<Address, string>;
 }
 
 export class ProposalNotFoundError extends Error {}
-export class NotAConfigTransactionError extends Error {}
+export class UnsupportedTransactionError extends Error {}
+
+type TransactionKind = "config" | "vault";
+
+/** Tipo de transacción según su discriminador. Los lotes (batch) aún no se cubren. */
+export function transactionKind(owner: Address, data: Uint8Array): TransactionKind {
+  const is = (d: number[]) => Buffer.from(d).equals(Buffer.from(data.subarray(0, 8)));
+  if (owner === SQUADS_V4_PROGRAM_ID) {
+    if (is(sq.accounts.configTransactionDiscriminator)) return "config";
+    if (is(sq.accounts.vaultTransactionDiscriminator)) return "vault";
+    if (is(sq.accounts.batchDiscriminator)) {
+      throw new UnsupportedTransactionError("Es un lote (batch) de transacciones: AuthDiff todavía no lo cubre");
+    }
+  }
+  throw new UnsupportedTransactionError("La cuenta no es una transacción de configuración ni de bóveda de Squads v4");
+}
 
 /**
- * Lee en una sola llamada getMultipleAccounts el multisig, la config
- * transaction y la propuesta, así comparten el mismo contexto de lectura.
+ * Lee lo que hace una transacción de bóveda. Además de la propia transacción,
+ * necesita las tablas de direcciones y las cuentas de token que toca, para
+ * saber quién es el dueño de cada destino.
  */
-export async function captureConfigProposal(conn: Connection, ref: ProposalRef): Promise<CapturedProposal> {
+export async function readVaultPayload(
+  conn: Connection,
+  multisigPda: PublicKey,
+  txInfo: AccountInfo<Buffer>,
+): Promise<{ vault: VaultPayload; read: [PublicKey, AccountInfo<Buffer> | null][] }> {
+  const tx = sq.accounts.VaultTransaction.fromAccountInfo(txInfo)[0];
+  const vaultPda = sq.getVaultPda({ multisigPda, index: tx.vaultIndex })[0].toBase58();
+  const tables: Record<Address, PublicKey[]> = {};
+  for (const lookup of tx.message.addressTableLookups) {
+    const table = await conn.getAddressLookupTable(lookup.accountKey);
+    // Si no se puede leer, sus cuentas quedan sin resolver y el informe no concluye.
+    if (table.value) tables[lookup.accountKey.toBase58()] = table.value.state.addresses;
+  }
+  const keys = resolveAccountKeys(tx.message, tables);
+  const wanted = accountsToRead(keys, tx.message.instructions).map((a) => new PublicKey(a));
+  const read: [PublicKey, AccountInfo<Buffer> | null][] = [];
+  for (let i = 0; i < wanted.length; i += 100) {
+    const chunk = wanted.slice(i, i + 100);
+    const infos = await conn.getMultipleAccountsInfo(chunk, "confirmed");
+    chunk.forEach((pk, n) => read.push([pk, infos[n] ?? null]));
+  }
+  const tokenAccounts: Record<Address, TokenAccountInfo> = {};
+  for (const [pk, info] of read) {
+    const parsed = info && parseTokenAccount(info.owner.toBase58(), info.data);
+    if (parsed) tokenAccounts[pk.toBase58()] = parsed;
+  }
+  return {
+    vault: {
+      vaultIndex: tx.vaultIndex,
+      vault: vaultPda,
+      instructions: decodeVaultInstructions(vaultPda, keys, tx.message.instructions, tokenAccounts),
+    },
+    read,
+  };
+}
+
+/**
+ * Lee en una sola llamada getMultipleAccounts el multisig, la transacción y la
+ * propuesta, así comparten el mismo contexto de lectura.
+ */
+export async function captureProposal(conn: Connection, ref: ProposalRef): Promise<CapturedProposal> {
   const multisigPda = new PublicKey(ref.multisig);
   const index = BigInt(ref.transactionIndex);
   const [txPda] = sq.getTransactionPda({ multisigPda, index });
@@ -155,13 +217,13 @@ export async function captureConfigProposal(conn: Connection, ref: ProposalRef):
   if (!txInfo) throw new ProposalNotFoundError(`No existe la transacción ${ref.transactionIndex}`);
 
   const ms = sq.accounts.Multisig.fromAccountInfo(msInfo)[0];
-  let cfg: sq.accounts.ConfigTransaction;
-  try {
-    cfg = sq.accounts.ConfigTransaction.fromAccountInfo(txInfo)[0];
-  } catch {
-    throw new NotAConfigTransactionError(
-      `La transacción ${ref.transactionIndex} no es una config transaction; el MVP solo cubre cambios de configuración`,
-    );
+  let actions: ConfigAction[] = [];
+  let vault: VaultPayload | undefined;
+  let vaultRead: [PublicKey, AccountInfo<Buffer> | null][] = [];
+  if (transactionKind(txInfo.owner.toBase58(), txInfo.data) === "config") {
+    actions = mapConfigActions(ref.multisig, sq.accounts.ConfigTransaction.fromAccountInfo(txInfo)[0].actions);
+  } else {
+    ({ vault, read: vaultRead } = await readVaultPayload(conn, multisigPda, txInfo));
   }
   const proposalStatus = propInfo ? sq.accounts.Proposal.fromAccountInfo(propInfo)[0].status.__kind : "None";
 
@@ -179,15 +241,17 @@ export async function captureConfigProposal(conn: Connection, ref: ProposalRef):
     [multisigPda, msInfo],
     [txPda, txInfo],
     [proposalPda, propInfo ?? null],
+    ...vaultRead,
   ];
   return {
     ref,
     proposalAddress: proposalPda.toBase58(),
-    configTransactionAddress: txPda.toBase58(),
+    transactionAddress: txPda.toBase58(),
     proposalStatus,
     spendingLimitsRead,
     before: mapMultisig(ref.multisig, ms, limits),
-    actions: mapConfigActions(ref.multisig, cfg.actions),
+    actions,
+    ...(vault ? { vault } : {}),
     capture: {
       slot: res.context.slot,
       accounts: infos.map(([pk, info]) => ({ address: pk.toBase58(), sha256: info ? sha256(info.data) : null })),

@@ -13,13 +13,20 @@ export const CheckSchema = z.enum([
   "config_authority",
   "spending_limits",
   "member_changes",
+  "vault_transfer",
+  "vault_amount",
+  "vault_delegate",
+  "vault_authority",
+  "vault_upgrade",
+  "vault_close",
+  "vault_sensitive",
 ]);
 
 /** POST /v1/verifications — requiere la cabecera Idempotency-Key. */
 export const CreateVerificationRequest = z.object({
   cluster: ClusterSchema,
   multisigAddress: base58,
-  /** Índice de la config transaction de Squads, como entero en string. */
+  /** Índice de la transacción de Squads (configuración o bóveda), como entero en string. */
   transactionIndex: z.string().regex(/^\d{1,19}$/, "Índice inválido"),
   policyVersionId: z.string().min(1).optional(),
   checks: z.array(CheckSchema).min(1).optional(),

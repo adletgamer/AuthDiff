@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@types/node": "^22",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "@solana/spl-token": "0.3.11"
   }
 }

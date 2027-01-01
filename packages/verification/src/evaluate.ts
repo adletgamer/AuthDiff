@@ -10,6 +10,7 @@ import {
   type PolicyVersion,
   type ReportSubject,
   type SimulationResult,
+  type VaultPayload,
   type SpendingLimitSnapshot,
   type SpendingPeriod,
   type StateCapture,
@@ -17,6 +18,7 @@ import {
   type VerificationReport,
 } from "@authdiff/domain";
 import { formatAmount, formatDelay, formatPeriod, shortAddress } from "./format.ts";
+import { vaultFindings } from "./vault.ts";
 
 export interface TokenInfo {
   symbol: string;
@@ -33,6 +35,8 @@ export interface EvaluationInput {
   tokens: Record<Address, TokenInfo>;
   stateCapture: StateCapture;
   scenario: "demo" | "live";
+  /** Presente si la propuesta es una transacción de bóveda (pagos, autoridades, upgrades). */
+  vault?: VaultPayload;
   /** Resultado del worker de simulación, si ya corrió. */
   simulation?: SimulationResult;
   /** true si no se pudieron leer los límites de gasto que ya existen: no se puede concluir sobre ellos. */
@@ -401,7 +405,7 @@ export function aggregateVerdict(findings: Finding[]): Verdict {
   return "PASS";
 }
 
-function summarize(verdict: Verdict, findings: Finding[]): string {
+function summarize(verdict: Verdict, findings: Finding[], vault: boolean): string {
   const count = (s: Finding["status"]) => findings.filter((f) => f.status === s).length;
   switch (verdict) {
     case "POLICY_VIOLATION": {
@@ -413,6 +417,7 @@ function summarize(verdict: Verdict, findings: Finding[]): string {
       return "No pudimos completar todas las comprobaciones necesarias.";
     case "REVIEW_REQUIRED": {
       const n = count("review");
+      if (vault) return n === 1 ? "Hay 1 punto que una persona debe revisar." : `Hay ${n} puntos que una persona debe revisar.`;
       return `Hay ${n} ${n === 1 ? "capacidad" : "capacidades"} sin regla en tu política.`;
     }
     case "PASS":
@@ -432,6 +437,10 @@ export function evaluate(input: EvaluationInput): VerificationReport {
   ];
   const members = membershipFinding(input, after);
   if (members) findings.push(members);
+  if (input.vault) {
+    findings.push(...vaultFindings(input.vault, input.policy.rules.vaultTransactions, input.tokens));
+    unsupported.push(...input.vault.instructions.flatMap((i) => (i.kind === "Unsupported" ? [i.description] : [])));
+  }
 
   if (input.spendingLimitsUnknown) {
     findings.push({
@@ -527,7 +536,13 @@ export function evaluate(input: EvaluationInput): VerificationReport {
       hasSimulation
         ? "Las operaciones simuladas usan firmantes hipotéticos: prueban la capacidad, no que los titulares hayan aprobado."
         : "Conclusiones obtenidas al decodificar la propuesta y calcular el estado resultante. Aún no se ejecutaron operaciones simuladas.",
-      "Solo cubre la configuración de Squads v4 y sus límites de gasto. No interpreta programas externos.",
+      ...(input.vault
+        ? [
+            "En la transacción de bóveda interpreta transferencias de SOL y tokens, delegaciones, cambios de autoridad, cierres de cuentas y actualizaciones de programas. Cualquier otro programa queda sin concluir.",
+            "Lee las instrucciones, no las ejecuta: no ve lo que un programa hace por dentro.",
+            "No puede saber si la transacción que firme cada miembro usa un durable nonce: compruébenlo en la wallet al firmar.",
+          ]
+        : ["Solo cubre la configuración de Squads v4 y sus límites de gasto. No interpreta programas externos."]),
       ...(input.extraLimitations ?? []),
       ...simLimitations,
     ],
@@ -540,7 +555,7 @@ export function evaluate(input: EvaluationInput): VerificationReport {
     engineVersion: ENGINE_VERSION,
     stateCapture: input.stateCapture,
     verdict,
-    summary: summarize(verdict, findings),
+    summary: summarize(verdict, findings, !!input.vault),
     findings,
     coverage,
     scenario: input.scenario,
